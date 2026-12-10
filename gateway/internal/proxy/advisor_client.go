@@ -8,7 +8,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/horunu/budget-governor/gateway/internal/policy"
+	"github.com/NickYuryev/budget-governor/gateway/internal/policy"
 )
 
 // AdvisorClient calls the cost advisor service. It is invoked ONLY from
@@ -68,6 +68,10 @@ type adviseResponse struct {
 // way -- as "no suggestions" -- and falls through to the policy engine's
 // deterministic reject.
 func (c *AdvisorClient) Advise(ctx context.Context, req adviseRequest) ([]policy.Suggestion, error) {
+	// A nil slice marshals to null, which the advisor rejects with a 422.
+	if req.RecentCalls == nil {
+		req.RecentCalls = []CallRecord{}
+	}
 	buf, err := json.Marshal(req)
 	if err != nil {
 		return nil, err

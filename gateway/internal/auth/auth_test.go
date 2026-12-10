@@ -2,8 +2,10 @@ package auth
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"os"
+	"sync"
 	"testing"
 	"time"
 
@@ -143,5 +145,48 @@ func TestHashKey_VerifiesWithBcrypt(t *testing.T) {
 	}
 	if hashed == "bg_live_roundtrip" {
 		t.Error("HashKey must not return the plaintext key")
+	}
+}
+
+// A burst of requests on a cold key must run one DB lookup + bcrypt, not
+// one each: sqlmock fails any query beyond the single expected one.
+func TestStore_Authenticate_ConcurrentColdMissesShareOneLookup(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("sqlmock.New: %v", err)
+	}
+	defer db.Close()
+
+	rawKey := "bg_live_testkey000000000000000000"
+	hashed, err := HashKey(rawKey)
+	if err != nil {
+		t.Fatalf("HashKey: %v", err)
+	}
+	rows := sqlmock.NewRows([]string{"id", "tenant_id", "key_prefix", "hashed_key", "scopes", "revoked_at", "agent_id"}).
+		AddRow("key-1", "tenant-acme", rawKey[:keyPrefixLen], hashed, `["admin"]`, nil, "")
+	mock.ExpectQuery("SELECT id, tenant_id, key_prefix, hashed_key, scopes, revoked_at").
+		WithArgs(rawKey[:keyPrefixLen]).
+		WillDelayFor(50 * time.Millisecond).
+		WillReturnRows(rows)
+
+	store := NewStore(db, time.Minute, testLogger())
+	var wg sync.WaitGroup
+	errs := make(chan error, 50)
+	for i := 0; i < 50; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if id, err := store.Authenticate(context.Background(), rawKey); err != nil || id.TenantID != "tenant-acme" {
+				errs <- fmt.Errorf("id=%+v err=%v", id, err)
+			}
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Error(err)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Errorf("unmet expectations: %v", err)
 	}
 }

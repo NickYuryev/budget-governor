@@ -72,18 +72,29 @@ type Store struct {
 	ttl    time.Duration
 	logger *slog.Logger
 
-	mu    sync.RWMutex
-	cache map[string]cacheEntry // keyed by sha256(raw key) hex, see comment below
+	mu       sync.RWMutex
+	cache    map[string]cacheEntry // keyed by sha256(raw key) hex, see comment below
+	inflight map[string]*lookup    // cold-cache lookups in progress, same key as cache
+}
+
+// lookup is one Postgres + bcrypt verification that concurrent requests
+// for the same key wait on instead of each running their own (~250ms of
+// CPU apiece), which stalled the gateway whenever a busy key was cold.
+type lookup struct {
+	done     chan struct{}
+	identity Identity
+	err      error
 }
 
 // NewStore constructs a Store. The background refresh loop is started
 // separately via Store.RunRefreshLoop so callers control its lifecycle.
 func NewStore(db *sql.DB, ttl time.Duration, logger *slog.Logger) *Store {
 	return &Store{
-		db:     db,
-		ttl:    ttl,
-		logger: logger,
-		cache:  make(map[string]cacheEntry),
+		db:       db,
+		ttl:      ttl,
+		logger:   logger,
+		cache:    make(map[string]cacheEntry),
+		inflight: make(map[string]*lookup),
 	}
 }
 
@@ -114,16 +125,31 @@ func (s *Store) Authenticate(ctx context.Context, rawKey string) (Identity, erro
 		return entry.identity, nil
 	}
 
-	identity, err := s.lookupAndVerify(ctx, rawKey)
-	if err != nil {
-		return Identity{}, err
-	}
-
 	s.mu.Lock()
-	s.cache[ck] = cacheEntry{identity: identity, expiresAt: time.Now().Add(s.ttl)}
+	if l, ok := s.inflight[ck]; ok {
+		s.mu.Unlock()
+		select {
+		case <-l.done:
+			return l.identity, l.err
+		case <-ctx.Done():
+			return Identity{}, ctx.Err()
+		}
+	}
+	l := &lookup{done: make(chan struct{})}
+	s.inflight[ck] = l
 	s.mu.Unlock()
 
-	return identity, nil
+	l.identity, l.err = s.lookupAndVerify(ctx, rawKey)
+
+	s.mu.Lock()
+	delete(s.inflight, ck)
+	if l.err == nil {
+		s.cache[ck] = cacheEntry{identity: l.identity, expiresAt: time.Now().Add(s.ttl)}
+	}
+	s.mu.Unlock()
+	close(l.done)
+
+	return l.identity, l.err
 }
 
 const keyPrefixLen = 12

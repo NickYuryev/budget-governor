@@ -14,11 +14,11 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 
-	"github.com/horunu/budget-governor/gateway/internal/auth"
-	"github.com/horunu/budget-governor/gateway/internal/budget"
-	"github.com/horunu/budget-governor/gateway/internal/observability"
-	"github.com/horunu/budget-governor/gateway/internal/policy"
-	"github.com/horunu/budget-governor/gateway/internal/provider"
+	"github.com/NickYuryev/budget-governor/gateway/internal/auth"
+	"github.com/NickYuryev/budget-governor/gateway/internal/budget"
+	"github.com/NickYuryev/budget-governor/gateway/internal/observability"
+	"github.com/NickYuryev/budget-governor/gateway/internal/policy"
+	"github.com/NickYuryev/budget-governor/gateway/internal/provider"
 )
 
 // defaultOutputTokenEstimate is used for pre-flight dollar-budget
@@ -176,7 +176,39 @@ func (h *Handler) ChatCompletions(c *gin.Context) {
 	h.handleBudgetPressure(c, req, refs, decision, estTokensIn, estTokens, estUSD, start)
 }
 
+// nothingCanFit reports whether the bucket that failed is too empty for any
+// retry the policy could approve: even the cheapest allowed model still has
+// to read the input and write a minimal reply. When it is, the advisor is
+// skipped: an exhausted tenant under fan-out would otherwise send every
+// request through the slow advisor path just to be rejected.
+func nothingCanFit(refs []budget.BucketRef, d budget.Decision, model string, estTokensIn int, minReply int64) bool {
+	minTokens := float64(int64(estTokensIn) + minReply)
+	minUSD := provider.CostUSD(model, estTokensIn, 0, int(minReply))
+	for _, alt := range provider.CheaperAlternatives(model) {
+		if c := provider.CostUSD(alt, estTokensIn, 0, int(minReply)); c < minUSD {
+			minUSD = c
+		}
+	}
+	for _, r := range refs {
+		if r.Scope != d.FailedScope {
+			continue
+		}
+		if r.Limits.TokenLimit > 0 && d.RemainingTokens < minTokens {
+			return true
+		}
+		if r.Limits.DollarLimit > 0 && d.RemainingUSD < minUSD {
+			return true
+		}
+	}
+	return false
+}
+
 func (h *Handler) handleBudgetPressure(c *gin.Context, req provider.Request, refs []budget.BucketRef, decision budget.Decision, estTokensIn int, estTokens int64, estUSD float64, start time.Time) {
+	if nothingCanFit(refs, decision, req.Model, estTokensIn, h.PolicyConfig.MinPartialAllowanceTokens) {
+		h.Metrics.AdvisorInvocations.WithLabelValues(req.TenantID, "skipped_exhausted").Inc()
+		h.reject(c, req, decision, policy.Outcome{}, start)
+		return
+	}
 	advisorCtx, cancel := context.WithTimeout(c.Request.Context(), 300*time.Millisecond)
 	defer cancel()
 

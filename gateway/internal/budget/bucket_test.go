@@ -258,3 +258,26 @@ func TestReconcile_RefundsOverEstimate(t *testing.T) {
 		t.Errorf("remaining = %v, want 0", d2.RemainingTokens)
 	}
 }
+
+// Redis truncates Lua numbers to integers in script replies, so remaining
+// dollars must come back as strings or $0.75 reads as 0.
+func TestCheckAndDecrement_FractionalDollarsSurvive(t *testing.T) {
+	e, _ := newTestEnforcer(t)
+	refs := []BucketRef{{Scope: ScopeTenant, Key: Key("acme", "-", "-", ScopeTenant), Limits: Limits{DollarLimit: 1}}}
+
+	d, err := e.CheckAndDecrement(context.Background(), refs, 10, 0.25)
+	if err != nil || !d.Allowed {
+		t.Fatalf("expected allowed: %+v %v", d, err)
+	}
+	if d.RemainingUSD != 0.75 {
+		t.Errorf("allowed: remaining usd = %v, want 0.75", d.RemainingUSD)
+	}
+
+	d, err = e.CheckAndDecrement(context.Background(), refs, 10, 0.9)
+	if err != nil || d.Allowed {
+		t.Fatalf("expected rejected: %+v %v", d, err)
+	}
+	if d.RemainingUSD != 0.75 {
+		t.Errorf("rejected: remaining usd = %v, want 0.75", d.RemainingUSD)
+	}
+}

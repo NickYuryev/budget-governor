@@ -11,6 +11,7 @@ import (
 	_ "embed"
 	"errors"
 	"fmt"
+	"strconv"
 
 	"github.com/redis/go-redis/v9"
 )
@@ -208,8 +209,7 @@ func toFloat64(v interface{}) float64 {
 	case float64:
 		return n
 	case string:
-		var f float64
-		fmt.Sscanf(n, "%f", &f)
+		f, _ := strconv.ParseFloat(n, 64)
 		return f
 	}
 	return 0

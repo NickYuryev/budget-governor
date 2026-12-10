@@ -113,10 +113,10 @@ end
 -- one even if both would fail).
 for i = 1, n do
   if token_limits[i] > 0 and computed_tokens[i] < requested_tokens then
-    return {0, i, computed_tokens[i], computed_usd[i]}
+    return {0, i, tostring(computed_tokens[i]), tostring(computed_usd[i])}
   end
   if usd_limits[i] > 0 and computed_usd[i] < requested_usd then
-    return {0, i, computed_tokens[i], computed_usd[i]}
+    return {0, i, tostring(computed_tokens[i]), tostring(computed_usd[i])}
   end
 end
 
@@ -151,4 +151,6 @@ if min_remaining_usd == nil then
   min_remaining_usd = 0
 end
 
-return {1, 0, min_remaining_tokens, min_remaining_usd}
+-- tostring: Redis truncates Lua numbers to integers in replies, which
+-- turned $0.75 remaining into 0.
+return {1, 0, tostring(min_remaining_tokens), tostring(min_remaining_usd)}
