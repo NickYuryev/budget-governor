@@ -64,7 +64,8 @@ for i in 1 2 3 4 5; do
 done
 
 echo "=== 5. Verifying structured log emission ==="
-if docker compose -f deploy/docker-compose.yml logs gateway 2>/dev/null | grep -q '"decision":"allowed"'; then
+# grep without -q: an early exit would SIGPIPE `docker compose logs` and fail under pipefail.
+if docker compose -f deploy/docker-compose.yml logs gateway 2>/dev/null | grep '"decision":"allowed"' >/dev/null; then
   pass "gateway emitted a structured log line with decision=allowed"
 else
   fail "no allowed-decision log line found in gateway logs"
@@ -88,34 +89,26 @@ else
   fail "control plane spend query shows no recorded requests (body=$SPEND)"
 fi
 
-echo "=== 8. Triggering a budget-exhaustion scenario (charity-org, small budget) ==="
-LAST_CODE=0
-for i in $(seq 1 30); do
-  RESP=$(curl -sS -w '\n%{http_code}' -X POST "$GATEWAY_URL/v1/chat/completions" \
-    -H "Authorization: Bearer $CHARITY_ORG_ADMIN_KEY" \
-    -H "X-Agent-Id: $CHARITY_ORG_GRANT_WRITER_AGENT_ID" \
-    -H "Content-Type: application/json" \
-    -d '{"model":"mock-large","max_tokens":800,"messages":[{"role":"user","content":"Write a detailed 3-page grant proposal narrative covering program design, budget justification, and evaluation plan."}]}')
-  LAST_CODE=$(echo "$RESP" | tail -n1)
-  if [ "$LAST_CODE" = "429" ]; then
-    LAST_BODY=$(echo "$RESP" | sed '$d')
-    break
-  fi
-done
-if [ "$LAST_CODE" = "429" ]; then
-  REASON=$(echo "${LAST_BODY:-}" | jq -r '.error.reason // empty')
-  pass "budget exhaustion reproduced: 429 with reason='$REASON'"
+echo "=== 8. Triggering a budget-exhaustion scenario (fresh tenant, \$0.05 cap, 50-call burst) ==="
+# The seeded budgets are dollars, and a mock call costs ~$0.002, so they
+# can't be exhausted quickly. A throwaway tenant with a tiny cap can.
+OVERSHOOT=$(python3 "$(dirname "$0")/overshoot.py" governor --cap 0.05 --burst 50 --settle 1 | tail -n1)
+# Over budget, a call is either blocked (429) or rerouted to a cheaper model.
+BLOCKED=$(echo "$OVERSHOOT" | jq -r '.blocked')
+REROUTED=$(echo "$OVERSHOOT" | jq -r '[.served_by | to_entries[] | select(.key != "mock-large") | .value] | add // 0')
+OVER=$(echo "$OVERSHOOT" | jq -r '.overshoot_usd')
+if [ $((BLOCKED + REROUTED)) -gt 0 ] && [ "$OVER" = "0.0" ]; then
+  pass "budget pressure handled: $BLOCKED blocked, $REROUTED rerouted to a cheaper model, spend under the cap"
 else
-  fail "did not observe a 429 after 30 requests against charity-org's small budget (last status=$LAST_CODE)"
+  fail "expected blocked or rerouted calls and no overshoot, got: $OVERSHOOT"
 fi
 
-echo "=== 9. Verifying the cost advisor fired ==="
-ADVISOR_METRICS=$(curl -sS "$ADVISOR_URL/metrics")
-if echo "$ADVISOR_METRICS" | grep -q 'budget_governor_advisor_requests_total'; then
-  SUGGESTED_COUNT=$(echo "$ADVISOR_METRICS" | grep 'budget_governor_advisor_requests_total{outcome="suggested"' | awk '{print $2}' | head -n1)
-  pass "advisor was invoked (suggested-outcome count: ${SUGGESTED_COUNT:-0})"
+echo "=== 9. Verifying the cost advisor returned suggestions ==="
+SUGGESTED_COUNT=$(curl -sS "$GATEWAY_METRICS_URL/metrics" | awk '/advisor_invocations_total\{.*outcome="suggested"/ {n += $2} END {print n + 0}')
+if [ "$SUGGESTED_COUNT" -gt 0 ]; then
+  pass "advisor returned suggestions for $SUGGESTED_COUNT over-budget request(s)"
 else
-  fail "advisor metrics did not show any invocations"
+  fail "advisor never returned a suggestion (check gateway logs for 'advisor call failed')"
 fi
 
 echo "=== 10. Running reconciliation for the last hour ==="

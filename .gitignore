@@ -30,6 +30,7 @@ deploy/aws/terraform/tfplan
 # Data / logs
 *.log
 loadtest/results/*.json
+loadtest/results/*.txt
 !loadtest/results/.gitkeep
 data/
 pgdata/

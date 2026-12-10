@@ -16,12 +16,14 @@ TARGET_RATE="${TARGET_RATE:-5000}"
 DURATION="${DURATION:-30s}"
 AGENT_FANOUT="${AGENT_FANOUT:-500}"
 
-if [ ! -f scripts/.seed_output.env ]; then
-  echo "scripts/.seed_output.env not found -- run 'make seed' first." >&2
-  exit 1
-fi
-# shellcheck disable=SC1091
-source scripts/.seed_output.env
+# A fresh tenant per run (same budget as the seeded acme-corp), so a previous
+# run's spend can't leave the budget empty and turn the test into 429s only.
+read -r BENCH_TENANT_ID BENCH_KEY < <(python3 -c '
+import sys; sys.path.insert(0, "scripts")
+from overshoot import create_tenant
+print(*create_tenant("http://localhost:8081", "bench", {"token_limit": 5_000_000, "dollar_limit": 100.0, "refill_rate_per_min": 0.5}))')
+echo "bench tenant: $BENCH_TENANT_ID (waiting 6s for the gateway config refresh)"
+sleep 6
 
 mkdir -p loadtest/results
 TIMESTAMP="$(date -u +%Y%m%dT%H%M%SZ)"
@@ -33,7 +35,7 @@ echo "=== Running fanout_burst.js: target ${TARGET_RATE} req/s for ${DURATION}, 
 if command -v k6 >/dev/null 2>&1; then
   k6 run \
     -e GATEWAY_URL="http://localhost:8080" \
-    -e API_KEY="$ACME_CORP_ADMIN_KEY" \
+    -e API_KEY="$BENCH_KEY" \
     -e TARGET_RATE="$TARGET_RATE" \
     -e DURATION="$DURATION" \
     -e AGENT_FANOUT="$AGENT_FANOUT" \
@@ -41,11 +43,11 @@ if command -v k6 >/dev/null 2>&1; then
     loadtest/fanout_burst.js | tee "$SUMMARY_OUT"
 else
   echo "local k6 binary not found -- running via grafana/k6 Docker image on the compose network"
-  NETWORK="budget-governor_default"
+  NETWORK="${COMPOSE_PROJECT_NAME:-budget-governor}_default"
   docker run --rm -i \
     --network "$NETWORK" \
     -e GATEWAY_URL="http://gateway:8080" \
-    -e API_KEY="$ACME_CORP_ADMIN_KEY" \
+    -e API_KEY="$BENCH_KEY" \
     -e TARGET_RATE="$TARGET_RATE" \
     -e DURATION="$DURATION" \
     -e AGENT_FANOUT="$AGENT_FANOUT" \
@@ -57,9 +59,9 @@ else
 fi
 
 echo
-echo "=== Cost attribution (last 5 minutes, acme-corp) ==="
-curl -sS "http://localhost:8081/v1/spend/${ACME_CORP_TENANT_ID}?window=1h" \
-  -H "Authorization: Bearer $ACME_CORP_ADMIN_KEY" | \
+echo "=== Cost attribution (bench tenant) ==="
+curl -sS "http://localhost:8081/v1/spend/${BENCH_TENANT_ID}?window=1h" \
+  -H "Authorization: Bearer $BENCH_KEY" | \
   python3 -c "
 import json, sys
 data = json.load(sys.stdin)

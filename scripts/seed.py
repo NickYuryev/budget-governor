@@ -80,6 +80,13 @@ def main() -> None:
 
     wait_for_health(base_url)
 
+    out_path = os.path.join(os.path.dirname(__file__), ".seed_output.json")
+    # Keep keys from an earlier run: the control plane stores only key hashes,
+    # so a tenant that already exists can't have its keys printed again.
+    previous: dict = {}
+    if os.path.exists(out_path):
+        with open(out_path) as f:
+            previous = json.load(f).get("tenants", {})
     seeded: dict = {"tenants": {}}
 
     for name, (dollar_limit, refill_per_min, token_limit) in DEMO_TENANTS.items():
@@ -89,7 +96,13 @@ def main() -> None:
             body={"name": name},
         )
         if status == 409:
-            print(f"tenant {name!r} already exists, skipping creation", file=sys.stderr)
+            if name not in previous:
+                raise SystemExit(
+                    f"tenant {name!r} already exists but its keys are not in {out_path}. "
+                    "Reset the local database with `make reset` and seed again."
+                )
+            print(f"tenant {name!r} already exists, reusing saved keys", file=sys.stderr)
+            seeded["tenants"][name] = previous[name]
             continue
         if status != 201:
             raise SystemExit(f"failed to create tenant {name!r}: {status} {tenant}")
@@ -138,7 +151,6 @@ def main() -> None:
             "agents": agent_keys,
         }
 
-    out_path = os.path.join(os.path.dirname(__file__), ".seed_output.json")
     with open(out_path, "w") as f:
         json.dump(seeded, f, indent=2)
     print(f"\nSeed data written to {out_path}")

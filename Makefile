@@ -1,4 +1,4 @@
-.PHONY: up down build logs migrate seed smoke demo demo-up bench test test-gateway test-controlplane test-advisor test-reconciliation clean
+.PHONY: up down reset build logs migrate seed smoke demo demo-up bench test test-gateway test-controlplane test-advisor test-reconciliation clean
 
 COMPOSE := docker compose -f deploy/docker-compose.yml
 
@@ -14,6 +14,11 @@ up:
 
 down:
 	$(COMPOSE) down
+
+# Deletes the local Postgres/Redis/Grafana volumes and the saved seed keys.
+reset:
+	$(COMPOSE) down -v
+	rm -f scripts/.seed_output.json scripts/.seed_output.env
 
 build:
 	$(COMPOSE) build
