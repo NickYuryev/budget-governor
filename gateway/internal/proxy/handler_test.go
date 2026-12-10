@@ -298,6 +298,11 @@ func TestChatCompletions_BudgetPressure_AdvisorSwitchesModel(t *testing.T) {
 	if resp.Model != "mock-small" {
 		t.Errorf("model = %q, want mock-small (policy engine should have substituted it)", resp.Model)
 	}
+	logsFor(t, env, func(entries []observability.RequestLog) {
+		if len(entries) == 0 || entries[len(entries)-1].DecisionReason != "rerouted_from:mock-large" {
+			t.Errorf("rerouted call should record the requested model, got %+v", entries)
+		}
+	})
 	if resp.BudgetAdvisory == "" {
 		t.Error("expected budget_advisory to be set")
 	}

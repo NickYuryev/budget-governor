@@ -258,7 +258,9 @@ func (h *Handler) handleBudgetPressure(c *gin.Context, req provider.Request, ref
 
 		retryDecision, err := h.Enforcer.CheckAndDecrement(c.Request.Context(), refs, retryTokens, retryUSD)
 		if err == nil && retryDecision.Allowed {
-			h.dispatchAdvised(c, retryReq, refs, retryTokens, retryUSD, policyOutcome.Advice, start)
+			// decision_reason keeps the model the caller asked for, so spend
+			// views can show what the reroute saved.
+			h.dispatchAdvised(c, retryReq, refs, retryTokens, retryUSD, "rerouted_from:"+req.Model, policyOutcome.Advice, start)
 			return
 		}
 		h.reject(c, req, decision, policyOutcome, start)
@@ -271,7 +273,7 @@ func (h *Handler) handleBudgetPressure(c *gin.Context, req provider.Request, ref
 
 		retryDecision, err := h.Enforcer.CheckAndDecrement(c.Request.Context(), refs, retryTokens, retryUSD)
 		if err == nil && retryDecision.Allowed {
-			h.dispatchAdvised(c, retryReq, refs, retryTokens, retryUSD, policyOutcome.Advice, start)
+			h.dispatchAdvised(c, retryReq, refs, retryTokens, retryUSD, "capped_max_tokens", policyOutcome.Advice, start)
 			return
 		}
 		h.reject(c, req, decision, policyOutcome, start)
@@ -332,8 +334,8 @@ func (h *Handler) dispatch(c *gin.Context, req provider.Request, refs []budget.B
 	h.doDispatch(c, req, refs, estTokens, estUSD, decisionLabel, reason, "", start)
 }
 
-func (h *Handler) dispatchAdvised(c *gin.Context, req provider.Request, refs []budget.BucketRef, estTokens int64, estUSD float64, advice string, start time.Time) {
-	h.doDispatch(c, req, refs, estTokens, estUSD, "advised_retry", "", advice, start)
+func (h *Handler) dispatchAdvised(c *gin.Context, req provider.Request, refs []budget.BucketRef, estTokens int64, estUSD float64, reason, advice string, start time.Time) {
+	h.doDispatch(c, req, refs, estTokens, estUSD, "advised_retry", reason, advice, start)
 }
 
 func (h *Handler) doDispatch(c *gin.Context, req provider.Request, refs []budget.BucketRef, estTokens int64, estUSD float64, decisionLabel, reason, advice string, start time.Time) {
