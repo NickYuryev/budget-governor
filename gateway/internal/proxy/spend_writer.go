@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"time"
 
@@ -79,7 +80,13 @@ func (w *SpendWriter) Run(ctx context.Context) {
 			return
 		}
 		if err := w.sink.WriteBatch(context.Background(), batch); err != nil {
-			w.logger.Error("spend batch write failed", "batch_size", len(batch), "error", err)
+			lost := len(batch)
+			var le *LostEventsError
+			if errors.As(err, &le) {
+				lost = le.Lost
+			}
+			w.dropped.Add(float64(lost))
+			w.logger.Error("spend batch write failed", "batch_size", len(batch), "lost", lost, "error", err)
 		}
 		batch = batch[:0]
 	}

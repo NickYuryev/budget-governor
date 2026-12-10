@@ -96,7 +96,7 @@ func NewMetrics(reg prometheus.Registerer) *Metrics {
 			Namespace: "budget_governor",
 			Subsystem: "gateway",
 			Name:      "spend_write_dropped_total",
-			Help:      "Spend events dropped because the async write buffer to Postgres overflowed.",
+			Help:      "Spend events never stored: the async write buffer was full, or the sink failed after retries.",
 		}),
 
 		ProviderErrorsTotal: prometheus.NewCounterVec(prometheus.CounterOpts{
