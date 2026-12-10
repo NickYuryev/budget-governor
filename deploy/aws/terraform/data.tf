@@ -97,6 +97,8 @@ resource "aws_db_instance" "main" {
   backup_retention_period = 0
   skip_final_snapshot     = true
   apply_immediately       = true
+  # Restore tenants and keys from a manual snapshot instead of starting empty.
+  snapshot_identifier = var.db_snapshot_identifier
 }
 
 # ---- ElastiCache Redis (single-node t4g.micro) ----

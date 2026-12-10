@@ -42,3 +42,9 @@ variable "db_password" {
   sensitive   = true
   description = "Initial master password for Aurora Postgres. Stored in Secrets Manager after apply."
 }
+
+variable "db_snapshot_identifier" {
+  description = "Manual RDS snapshot to restore Postgres from; null starts an empty database."
+  type        = string
+  default     = null
+}

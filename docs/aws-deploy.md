@@ -120,6 +120,31 @@ The auto-paths stop the expensive resources but leave the ALB, VPC and
 DynamoDB table. **You still need to run `terraform destroy`** afterwards
 to release everything and keep Terraform state in sync.
 
+## Freeze and bring back
+
+The stack was torn down on 10 Dec 2026 to stop spend between demos. Postgres
+was saved first as the manual snapshot `bgov-postgres-freeze-2026-12-10`
+(it holds the demo tenants and API keys in `scripts/.seed_output.aws.txt`).
+Run locally in the meantime with `make up`.
+
+To bring it back (~20 min):
+
+```bash
+cd deploy/aws/terraform
+# terraform.tfvars: same db_password as before, a future auto_destroy_at, and
+#   db_snapshot_identifier = "bgov-postgres-freeze-2026-12-10"
+terraform apply
+# build and push the four images, then roll ECS (or run the aws-deploy workflow):
+gh workflow run aws-deploy.yml
+```
+
+Skip the "Apply migrations" and "Seed demo tenants" steps: the snapshot
+already has both. The ALB gets a **new DNS name**, so read it again from
+`terraform output alb_dns_name`.
+
+The snapshot costs a few cents a month. Delete it once it's no longer needed:
+`aws rds delete-db-snapshot --db-snapshot-identifier bgov-postgres-freeze-2026-12-10`.
+
 ## What's not here (on purpose)
 
 - **HTTPS / Route53** — the ALB listens on port 80 only. Add an ACM cert
