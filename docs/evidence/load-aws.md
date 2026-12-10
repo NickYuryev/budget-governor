@@ -60,3 +60,30 @@ docker run --rm -i -e GATEWAY_URL=http://<alb-dns> -e API_KEY=<key> \
   -e TARGET_RATE=1000 -e DURATION=30s -v "$PWD/loadtest:/scripts:ro" -w /scripts \
   grafana/k6:0.54.0 run fanout_burst.js
 ```
+
+## After the fix (commit `a66a535`, ~23:09–23:12 UTC)
+
+**The fix:** shard each tenant over 10 partition keys, retry throttled
+items with backoff, keep going after a failed chunk, and count every lost
+event in `spend_write_dropped_total`.
+
+**Records:** 80,388 successful calls across the 1,000 and 2,500 req/s
+runs produced exactly 80,388 DynamoDB records. **0 lost.** DynamoDB
+reported 1 throttled write, against 4,381 before.
+
+**Throughput, not yet explained:**
+
+| Target | Achieved | Median | p95 |
+|---|---|---|---|
+| 1,000 req/s | 827 req/s | 391 ms | 648 ms |
+| 2,500 req/s (two runs) | 942 / 946 req/s | 1.8 s | 2.6 s |
+
+- **The new task saturates sooner:** CPU hit 99% at the 1,000 req/s
+  step, where the earlier task sat at 70%.
+- **Two possible causes, not yet separated:**
+  - the redeploy landed on a different Fargate Spot host;
+  - the sink now writes every record (before, ~30% were silently dropped,
+    which saved CPU).
+- **How to separate them:** redeploy the earlier image `dfb821a` and
+  re-run the same test. Until then, quote ~1k req/s per 0.25 vCPU task,
+  not ~1.9k.
