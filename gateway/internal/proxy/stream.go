@@ -7,8 +7,8 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/horunu/budget-governor/gateway/internal/budget"
-	"github.com/horunu/budget-governor/gateway/internal/provider"
+	"github.com/NickYuryev/budget-governor/gateway/internal/budget"
+	"github.com/NickYuryev/budget-governor/gateway/internal/provider"
 )
 
 // sseChunkWriter adapts gin's ResponseWriter into a provider.StreamWriter,

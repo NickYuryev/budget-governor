@@ -1,4 +1,4 @@
-module github.com/horunu/budget-governor/gateway
+module github.com/NickYuryev/budget-governor/gateway
 
 go 1.25.0
 

@@ -8,8 +8,8 @@
 package policy
 
 import (
-	"github.com/horunu/budget-governor/gateway/internal/budget"
-	"github.com/horunu/budget-governor/gateway/internal/provider"
+	"github.com/NickYuryev/budget-governor/gateway/internal/budget"
+	"github.com/NickYuryev/budget-governor/gateway/internal/provider"
 )
 
 // SuggestionType enumerates the advisor suggestion types this policy

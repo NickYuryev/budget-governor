@@ -19,11 +19,11 @@ import (
 	dto "github.com/prometheus/client_model/go"
 	"github.com/redis/go-redis/v9"
 
-	"github.com/horunu/budget-governor/gateway/internal/auth"
-	"github.com/horunu/budget-governor/gateway/internal/budget"
-	"github.com/horunu/budget-governor/gateway/internal/observability"
-	"github.com/horunu/budget-governor/gateway/internal/policy"
-	"github.com/horunu/budget-governor/gateway/internal/provider"
+	"github.com/NickYuryev/budget-governor/gateway/internal/auth"
+	"github.com/NickYuryev/budget-governor/gateway/internal/budget"
+	"github.com/NickYuryev/budget-governor/gateway/internal/observability"
+	"github.com/NickYuryev/budget-governor/gateway/internal/policy"
+	"github.com/NickYuryev/budget-governor/gateway/internal/provider"
 )
 
 type testEnv struct {

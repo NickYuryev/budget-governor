@@ -3,7 +3,7 @@ package policy
 import (
 	"testing"
 
-	"github.com/horunu/budget-governor/gateway/internal/budget"
+	"github.com/NickYuryev/budget-governor/gateway/internal/budget"
 )
 
 func baseCtx() Context {

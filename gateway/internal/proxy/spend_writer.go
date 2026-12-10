@@ -111,4 +111,3 @@ func (w *SpendWriter) drainRemaining(batch *[]SpendEvent) {
 		}
 	}
 }
-

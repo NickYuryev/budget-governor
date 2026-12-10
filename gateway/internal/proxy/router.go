@@ -3,7 +3,7 @@ package proxy
 import (
 	"strings"
 
-	"github.com/horunu/budget-governor/gateway/internal/provider"
+	"github.com/NickYuryev/budget-governor/gateway/internal/provider"
 )
 
 // ProviderRouter selects which upstream provider.Provider handles a given

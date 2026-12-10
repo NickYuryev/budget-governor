@@ -11,7 +11,7 @@ import (
 	"errors"
 	"strings"
 
-	"github.com/horunu/budget-governor/gateway/internal/provider"
+	"github.com/NickYuryev/budget-governor/gateway/internal/provider"
 )
 
 // ClientMessage mirrors the client-facing (OpenAI-compatible) message shape.
