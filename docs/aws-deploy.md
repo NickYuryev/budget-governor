@@ -1,6 +1,6 @@
 # AWS deploy (29-day demo)
 
-Ships the stack described on the resume:
+What gets deployed:
 
 - **ECS Fargate** behind an **ALB** in private subnets
 - **ElastiCache Redis** (`cache.t4g.micro`) for budget enforcement
@@ -124,8 +124,9 @@ to release everything and keep Terraform state in sync.
 
 - **HTTPS / Route53** — the ALB listens on port 80 only. Add an ACM cert
   + HTTPS listener before anyone external touches it.
-- **Multi-AZ Redis / Postgres** — single-node everywhere to hit
-  the $50 figure. For real prod, add a replica and flip
+- **Multi-AZ Redis / Postgres** — single-node everywhere to keep
+  the demo under ~$80/mo. Fail-closed behaviour is tested by rebooting the
+  single Redis node, not by a failover. For real prod, add a replica and flip
   `automatic_failover_enabled`.
 - **Dev/staging environments** — one stack, one workspace.
 - **Container Insights** — disabled; costs more than the cluster itself

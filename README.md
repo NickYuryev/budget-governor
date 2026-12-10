@@ -84,7 +84,7 @@ No API keys needed. Models whose name starts with `mock-` are answered by a
 built-in fake provider with realistic latency and real pricing math.
 
 ```bash
-git clone https://github.com/Horunu/budget-governor.git
+git clone https://github.com/NickYuryev/budget-governor.git
 cd budget-governor
 cp .env.example .env
 ```
@@ -218,6 +218,29 @@ gateway translates to Anthropic and back.
 ```
 
 The AI advisor only **suggests**. It can never approve spending.
+
+---
+
+## Does it hold under a burst, and why not just LiteLLM?
+
+LiteLLM's proxy already has per-key budgets, so we measured both. 300 calls
+released at once against a fresh $0.50 budget, same prices and latency:
+
+| | Calls served | Spent | Over cap |
+|---|---|---|---|
+| Budget Governor | 290–298 of 300 (~175 on the requested model, the rest rerouted to a cheaper one) | $0.48 | 0% |
+| Budget Governor, rerouting off | 176 | $0.48 | 0% |
+| LiteLLM 1.113.1 | 111–115 | $0.27 | 0% |
+
+Neither overspends. Budget Governor gets more work out of the same money:
+each call reserves its worst-case cost, then gives the unused part back the
+moment the call returns, and calls that no longer fit get a cheaper model
+instead of a 429. Method, raw numbers and how to rerun it:
+[docs/evidence/overshoot.md](docs/evidence/overshoot.md).
+
+If you only need simple per-key caps, LiteLLM has far more provider
+integrations. Budget Governor is for teams running fan-out agents on a
+shared key, where using the whole budget, per-task caps and rerouting matter.
 
 ---
 

@@ -1,8 +1,7 @@
 // fanout_burst.js
 //
-// Demonstrates the resume bullet: "Built a distributed token-bucket
-// enforcement layer validated under 5,000+ req/sec simulated agent
-// fan-out load." Many distinct simulated agents (high-cardinality
+// Load-tests the token-bucket enforcement layer under simulated agent
+// fan-out. Many distinct simulated agents (high-cardinality
 // X-Agent-Id fan-out, not just many VUs hitting one identity) hit the
 // gateway's /v1/chat/completions concurrently against the mock provider,
 // at a target arrival rate of 5,000+ iterations/sec.

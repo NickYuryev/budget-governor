@@ -101,8 +101,8 @@ resource "aws_db_instance" "main" {
 
 # ---- ElastiCache Redis (single-node t4g.micro) ----
 # shortcut: single node, no replica. Add automatic_failover_enabled + a
-# replica node to validate the resume's "fail-closed on failover" claim
-# for real -- today that claim is proved by miniredis in the unit tests.
+# replica node to test fail-closed under a real failover -- today it is
+# tested by miniredis in the unit tests and by rebooting this node.
 
 resource "aws_elasticache_subnet_group" "main" {
   name       = "${var.name_prefix}-redis"

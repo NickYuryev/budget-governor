@@ -2,7 +2,7 @@ name: k6-evidence
 
 # Manual-only. Runs the fanout_burst scenario against a deployed gateway,
 # writes the k6 JSON summary + a trimmed markdown report to
-# docs/evidence/, commits them so the resume figures have receipts in
+# docs/evidence/, commits them so the published figures have receipts in
 # the repo. Not on push: k6 against the AWS stack costs real Fargate
 # time, so each run is deliberate.
 
@@ -79,7 +79,7 @@ jobs:
               f"- duration:    {os.environ.get('DURATION','?')}",
               f"- gateway:     {os.environ.get('GATEWAY_URL','?')}",
               "",
-              "## Allowed requests (the p99 the resume cites)",
+              "## Allowed requests (headline p99)",
               "",
               f"- count:    {int(g('allowed_requests', 'count') or 0):,}",
               f"- avg:      {g('allowed_request_duration','avg'):.1f} ms"

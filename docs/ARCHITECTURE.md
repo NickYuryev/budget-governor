@@ -88,14 +88,16 @@ checks and decrements all three buckets, or fails at the first insufficient
 bucket and decrements nothing. This makes the enforcement layer
 linearizable per Redis's single-threaded script execution — there is no
 race window across concurrent requests for the same tenant/agent/task,
-which is what the load test in `loadtest/fanout_burst.js` is designed to
-prove at 5,000+ req/s of simulated fan-out.
+which `TestCheckAndDecrement_ConcurrentRequestsNeverOverspend` and
+`scripts/overshoot.py` check (see `docs/evidence/overshoot.md`).
 
 ## Hot-path latency budget
 
 The ≤10ms p99 target is a hard constraint on the gateway process only
 (excludes upstream provider latency, which is unbounded and irrelevant to
-what we control). Within the gateway:
+what we control). Measured on a laptop: median under 1 ms, p95 25–58 ms
+because of the one-off bcrypt check on a new key; p99 not yet shown. See
+[docs/evidence/load-local.md](evidence/load-local.md). Within the gateway:
 
 - **Auth**: in-memory LRU cache of `hashed_key -> {tenant_id, scopes}`,
   refreshed from Postgres by a background goroutine every 60s, or lazily on

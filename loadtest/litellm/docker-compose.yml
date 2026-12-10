@@ -1,0 +1,33 @@
+# LiteLLM proxy with per-key budgets, for scripts/overshoot.py.
+#   docker compose -f loadtest/litellm/docker-compose.yml up -d
+#   python3 scripts/overshoot.py litellm --cap 0.50 --burst 300
+services:
+  mock-upstream:
+    image: python:3.12-alpine
+    command: ["python", "-u", "/app/mock_upstream.py"]
+    volumes:
+      - ./mock_upstream.py:/app/mock_upstream.py:ro
+  litellm-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: litellm
+      POSTGRES_PASSWORD: litellm
+      POSTGRES_DB: litellm
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U litellm"]
+      interval: 2s
+      retries: 30
+  litellm:
+    image: ghcr.io/berriai/litellm:main-stable
+    command: ["--config", "/app/config.yaml", "--port", "4000"]
+    environment:
+      DATABASE_URL: postgresql://litellm:litellm@litellm-db:5432/litellm
+    volumes:
+      - ./config.yaml:/app/config.yaml:ro
+    ports:
+      - "4000:4000"
+    depends_on:
+      mock-upstream:
+        condition: service_started
+      litellm-db:
+        condition: service_healthy

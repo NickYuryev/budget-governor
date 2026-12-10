@@ -1,0 +1,16 @@
+# LiteLLM proxy set up to match the gateway's mock-large model: same
+# $5 / $25 per million token prices, same latency and token counts (via
+# mock_upstream.py), so the only difference under test is how each one
+# enforces a budget.
+model_list:
+  - model_name: mock-large
+    litellm_params:
+      model: openai/mock-large
+      api_base: http://mock-upstream:9000/v1
+      api_key: not-used
+    model_info:
+      input_cost_per_token: 0.000005
+      output_cost_per_token: 0.000025
+
+general_settings:
+  master_key: sk-overshoot-master

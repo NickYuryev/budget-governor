@@ -12,7 +12,8 @@ streaming) is Go. The control plane, cost advisor, and reconciliation job
 are Python.
 
 **Context**: The gateway has a hard ≤10ms p99 overhead budget and needs to
-handle high concurrent fan-out (5,000+ req/s target) with predictable tail
+handle high concurrent fan-out (5,000 req/s design target; ~1,900 req/s
+measured on one laptop, see docs/evidence/load-local.md) with predictable tail
 latency. Go's goroutines give cheap concurrency without an async runtime
 to reason about, its GC pauses are sub-millisecond in modern versions, and
 `net/http` + a Redis client with pipelining gets us a fast, boring hot
@@ -102,9 +103,7 @@ policy engine as the sole decision-maker means the system's spend
 guarantees don't depend on trusting a model's judgment.
 
 **Alternative considered**: Let the advisor's suggestion be auto-applied
-directly. Rejected — this is the resume bullet's "LLM-as-advisor... gating
-all decisions [via] a deterministic policy engine" requirement, and it's
-also just good engineering: an LLM should never be the sole safety
+directly. Rejected — an LLM should never be the sole safety
 mechanism for something with real dollar consequences.
 
 **Cost of this choice**: the advisor's suggestions can be stale by the
