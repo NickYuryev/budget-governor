@@ -97,3 +97,28 @@ async def test_agent_scoped_key_only_sees_own_spend(client, tenant_with_admin_ke
         await client.get(f"/v1/spend/{tenant['id']}?window=24h", headers={"Authorization": f"Bearer {admin_key}"})
     ).json()
     assert admin_resp["total_requests"] == 2
+
+
+@pytest.mark.asyncio
+async def test_events_feed_newest_first_with_reroute_and_block_counts(client, tenant_with_admin_key, db_session_factory):
+    tenant, admin_key = tenant_with_admin_key
+    now = datetime.now(timezone.utc)
+    for i, (decision, reason) in enumerate([
+        ("allowed", ""),
+        ("advised_retry", "rerouted_from:mock-large"),
+        ("rejected", "over_agent_budget"),
+    ]):
+        await _insert_spend_event(
+            db_session_factory,
+            tenant_id=tenant["id"], agent_id="agent-1", model="mock-small",
+            tokens_in=10, tokens_out=5, cost_usd=0.001, trace_id=f"e{i}",
+            decision=decision, decision_reason=reason, created_at=now - timedelta(minutes=3 - i),
+        )
+    headers = {"Authorization": f"Bearer {admin_key}"}
+
+    feed = (await client.get(f"/v1/spend/{tenant['id']}/events?limit=2", headers=headers)).json()
+    assert [e["decision"] for e in feed] == ["rejected", "advised_retry"]
+
+    summary = (await client.get(f"/v1/spend/{tenant['id']}?window=1h", headers=headers)).json()
+    agent = summary["by_agent"][0]
+    assert (agent["rerouted_count"], agent["blocked_count"]) == (1, 1)

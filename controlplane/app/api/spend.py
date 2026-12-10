@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import Identity, get_current_identity
@@ -42,6 +42,8 @@ class AgentBreakdown(BaseModel):
     tokens_out: int
     cost_usd: float
     request_count: int
+    rerouted_count: int = 0
+    blocked_count: int = 0
 
 
 class SpendSummary(BaseModel):
@@ -113,14 +115,19 @@ async def get_spend(
             func.coalesce(func.sum(SpendEvent.tokens_out), 0),
             func.coalesce(func.sum(SpendEvent.cost_usd), 0),
             func.count(SpendEvent.id),
+            func.count(case((SpendEvent.decision_reason.like("rerouted_from:%"), 1))),
+            func.count(case((SpendEvent.decision == "rejected", 1))),
         )
         .where(*base_filters)
         .group_by(SpendEvent.agent_id)
         .order_by(func.sum(SpendEvent.cost_usd).desc())
     )
     by_agent = [
-        AgentBreakdown(agent_id=a, tokens_in=ti, tokens_out=to, cost_usd=float(c), request_count=rc)
-        for a, ti, to, c, rc in by_agent_rows
+        AgentBreakdown(
+            agent_id=a, tokens_in=ti, tokens_out=to, cost_usd=float(c), request_count=rc,
+            rerouted_count=rr, blocked_count=bl,
+        )
+        for a, ti, to, c, rc, rr, bl in by_agent_rows
     ]
 
     return SpendSummary(
@@ -134,3 +141,41 @@ async def get_spend(
         by_model=by_model,
         by_agent=by_agent,
     )
+
+
+class SpendEventItem(BaseModel):
+    created_at: datetime
+    agent_id: str | None
+    model: str
+    tokens_in: int
+    tokens_out: int
+    cost_usd: float
+    decision: str
+    decision_reason: str
+
+
+@router.get("/{tenant_id}/events", response_model=list[SpendEventItem])
+async def list_spend_events(
+    tenant_id: str,
+    limit: int = Query(default=50, ge=1, le=500),
+    identity: Identity = Depends(get_current_identity),
+    session: AsyncSession = Depends(get_session),
+) -> list[SpendEventItem]:
+    """Most recent calls first: the live feed behind the dashboard."""
+    if identity.tenant_id != tenant_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={"message": "cannot access another tenant's spend", "reason": "insufficient_scope"},
+        )
+    query = select(SpendEvent).where(SpendEvent.tenant_id == tenant_id)
+    if identity.is_agent_only() and identity.agent_id:
+        query = query.where(SpendEvent.agent_id == identity.agent_id)
+    rows = await session.execute(query.order_by(SpendEvent.created_at.desc(), SpendEvent.id.desc()).limit(limit))
+    return [
+        SpendEventItem(
+            created_at=e.created_at, agent_id=e.agent_id, model=e.model, tokens_in=e.tokens_in,
+            tokens_out=e.tokens_out, cost_usd=float(e.cost_usd), decision=e.decision,
+            decision_reason=e.decision_reason,
+        )
+        for e in rows.scalars()
+    ]
