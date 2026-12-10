@@ -20,6 +20,7 @@ type OpenAIProvider struct {
 	APIKey     string
 	BaseURL    string
 	HTTPClient *http.Client
+	Label      string // provider name in metrics; "openai" when empty
 }
 
 func NewOpenAIProvider(apiKey, baseURL string) *OpenAIProvider {
@@ -32,7 +33,12 @@ func NewOpenAIProvider(apiKey, baseURL string) *OpenAIProvider {
 	}
 }
 
-func (p *OpenAIProvider) Name() string { return "openai" }
+func (p *OpenAIProvider) Name() string {
+	if p.Label != "" {
+		return p.Label
+	}
+	return "openai"
+}
 
 type openAIMessage struct {
 	Role    string `json:"role"`

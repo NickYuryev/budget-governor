@@ -49,6 +49,13 @@ var pricingTable = map[string]PricePerMillion{
 	"claude-sonnet-5":  {Input: 2.00, CachedInput: 0.20, Output: 10.00},
 	"claude-haiku-4-5": {Input: 1.00, CachedInput: 0.10, Output: 5.00},
 
+	// OpenRouter (https://openrouter.ai/api/v1/models, checked 2026-12-10).
+	// Keyed by the full vendor/model ID OpenRouter expects. A cheap ladder
+	// of non-reasoning models, so token counts stay predictable.
+	"openai/gpt-4.1-mini":                      {Input: 0.40, Output: 1.60},
+	"mistralai/mistral-small-3.2-24b-instruct": {Input: 0.075, Output: 0.20},
+	"mistralai/mistral-nemo":                   {Input: 0.029, Output: 0.03},
+
 	// Mock provider models, priced to mirror a cheap/mid/expensive spread
 	// so the demo's "switch to a cheaper model" advisor suggestion has a
 	// real cost delta to point at.
@@ -63,6 +70,9 @@ var pricingTable = map[string]PricePerMillion{
 // exempt and falls back to pure token accounting, which still enforces a
 // ceiling.
 func Price(model string) (PricePerMillion, bool) {
+	if p, ok := pricingTable[model]; ok {
+		return p, true
+	}
 	p, ok := pricingTable[NormalizeModel(model)]
 	return p, ok
 }
@@ -110,7 +120,17 @@ func CheaperAlternatives(model string) []string {
 	return out
 }
 
+// IsOpenRouterModel reports whether model is one of the OpenRouter
+// vendor/model IDs in the pricing table.
+func IsOpenRouterModel(model string) bool {
+	_, ok := pricingTable[model]
+	return ok && strings.Contains(model, "/")
+}
+
 func modelFamily(model string) string {
+	if IsOpenRouterModel(model) {
+		return "openrouter"
+	}
 	m := NormalizeModel(model)
 	switch {
 	case strings.HasPrefix(m, "gpt-") || strings.HasPrefix(m, "o1") || strings.HasPrefix(m, "o3") || strings.HasPrefix(m, "o4"):

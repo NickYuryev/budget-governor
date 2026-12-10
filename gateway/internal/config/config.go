@@ -50,6 +50,12 @@ type Config struct {
 	AnthropicAPIKey  string
 	AnthropicBaseURL string
 
+	// OpenRouter serves the vendor/model IDs in the pricing table. It is
+	// simulated (mock provider, no spend) unless OPENROUTER_SIMULATE=false.
+	OpenRouterAPIKey   string
+	OpenRouterBaseURL  string
+	OpenRouterSimulate bool
+
 	// SpendBackend selects the SpendWriter's sink: "postgres" (default,
 	// used by docker-compose and tests), "dynamo" (AWS deploy), or "both"
 	// to dual-write during a migration. See deploy/aws/terraform/dynamodb.tf
@@ -82,6 +88,9 @@ func Load() (*Config, error) {
 		OpenAIBaseURL:            getEnv("OPENAI_BASE_URL", "https://api.openai.com/v1"),
 		AnthropicAPIKey:          getEnv("ANTHROPIC_API_KEY", ""),
 		AnthropicBaseURL:         getEnv("ANTHROPIC_BASE_URL", "https://api.anthropic.com/v1"),
+		OpenRouterAPIKey:         getEnv("OPENROUTER_API_KEY", ""),
+		OpenRouterBaseURL:        getEnv("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1"),
+		OpenRouterSimulate:       getEnv("OPENROUTER_SIMULATE", "true") != "false",
 		SpendBackend:             getEnv("SPEND_BACKEND", "postgres"),
 		SpendDynamoTable:         getEnv("SPEND_DYNAMO_TABLE", ""),
 		AWSRegion:                getEnv("AWS_REGION", "eu-west-2"),

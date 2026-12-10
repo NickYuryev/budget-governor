@@ -53,6 +53,10 @@ PRICING_TABLE: dict[str, PricePerMillion] = {
     "claude-opus-5": PricePerMillion(5.00, 0.50, 25.00),
     "claude-sonnet-5": PricePerMillion(2.00, 0.20, 10.00),
     "claude-haiku-4-5": PricePerMillion(1.00, 0.10, 5.00),
+    # OpenRouter, full vendor/model IDs (checked 2026-12-10; mirrors gateway pricing.go)
+    "openai/gpt-4.1-mini": PricePerMillion(0.40, 0.0, 1.60),
+    "mistralai/mistral-small-3.2-24b-instruct": PricePerMillion(0.075, 0.0, 0.20),
+    "mistralai/mistral-nemo": PricePerMillion(0.029, 0.0, 0.03),
     # Mock provider
     "mock-large": PricePerMillion(5.00, 0.50, 25.00),
     "mock-medium": PricePerMillion(1.00, 0.10, 5.00),
@@ -67,7 +71,7 @@ def normalize_model(model: str) -> str:
 
 
 def price(model: str) -> PricePerMillion | None:
-    return PRICING_TABLE.get(normalize_model(model))
+    return PRICING_TABLE.get(model) or PRICING_TABLE.get(normalize_model(model))
 
 
 def cost_usd(model: str, tokens_in: int, cached_input_tokens: int, tokens_out: int) -> float:
@@ -83,6 +87,8 @@ def cost_usd(model: str, tokens_in: int, cached_input_tokens: int, tokens_out: i
 
 
 def model_family(model: str) -> str:
+    if "/" in model and model in PRICING_TABLE:
+        return "openrouter"
     m = normalize_model(model)
     if m.startswith("gpt-") or m.startswith("o1") or m.startswith("o3") or m.startswith("o4"):
         return "openai"

@@ -61,6 +61,9 @@ services:
       OPENAI_BASE_URL: ${OPENAI_BASE_URL:-https://api.openai.com/v1}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       ANTHROPIC_BASE_URL: ${ANTHROPIC_BASE_URL:-https://api.anthropic.com/v1}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      # Simulated (no spend) unless set to "false" for a real run.
+      OPENROUTER_SIMULATE: ${OPENROUTER_SIMULATE:-true}
     ports:
       - "8080:8080"
       - "9090:9090"

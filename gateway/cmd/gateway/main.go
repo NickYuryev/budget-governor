@@ -96,6 +96,11 @@ func main() {
 		OpenAI:    provider.NewOpenAIProvider(cfg.OpenAIAPIKey, cfg.OpenAIBaseURL),
 		Anthropic: provider.NewAnthropicProvider(cfg.AnthropicAPIKey, cfg.AnthropicBaseURL),
 		Mock:      provider.NewMockProvider(cfg.MockProviderLatencyMinMs, cfg.MockProviderLatencyMaxMs),
+		OpenRouter: &provider.OpenAIProvider{
+			APIKey: cfg.OpenRouterAPIKey, BaseURL: cfg.OpenRouterBaseURL, Label: "openrouter",
+			HTTPClient: &http.Client{Timeout: 60 * time.Second},
+		},
+		SimulateOpenRouter: cfg.OpenRouterSimulate,
 	}
 
 	handler := &proxy.Handler{

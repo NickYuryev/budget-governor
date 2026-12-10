@@ -11,15 +11,25 @@ import (
 // the handler) so it's trivial to unit test and to extend with new
 // providers without touching request-handling logic.
 type ProviderRouter struct {
-	OpenAI    provider.Provider
-	Anthropic provider.Provider
-	Mock      provider.Provider
+	OpenAI     provider.Provider
+	Anthropic  provider.Provider
+	OpenRouter provider.Provider
+	Mock       provider.Provider
+	// SimulateOpenRouter serves OpenRouter model IDs from the mock
+	// provider (same names and prices, no real calls, no spend).
+	SimulateOpenRouter bool
 }
 
 // Select returns the provider.Provider that owns model, based on the
 // model name's family prefix -- the same convention used by
 // internal/provider/pricing.go's modelFamily.
 func (r ProviderRouter) Select(model string) provider.Provider {
+	if provider.IsOpenRouterModel(model) {
+		if r.SimulateOpenRouter {
+			return r.Mock
+		}
+		return r.OpenRouter
+	}
 	m := provider.NormalizeModel(model)
 	switch {
 	case strings.HasPrefix(m, "mock-"):
