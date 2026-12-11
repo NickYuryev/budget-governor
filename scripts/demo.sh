@@ -126,13 +126,13 @@ step "4. Fifth call needs 113 tokens, 112 left"
 resp=$(chat mock-large 100)
 code=$(tail -n1 <<<"$resp")
 body=$(sed '$d' <<<"$resp")
-if [ "$code" = 429 ]; then
-  warn "call 5  429"
+if [ "$code" = 402 ]; then
+  warn "call 5  402"
   printf '        reason     %s\n' "$(jq -r '.error.reason' <<<"$body")"
   printf '        remaining  %s tokens\n' "$(jq -r '.error.remaining_tokens' <<<"$body")"
   printf '        advice     %s\n' "$(jq -r '.error.advice // "none"' <<<"$body")"
 else
-  fail "expected 429, got $code"
+  fail "expected 402, got $code"
   jq . <<<"$body"
 fi
 

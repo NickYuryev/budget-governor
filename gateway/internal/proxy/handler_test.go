@@ -245,8 +245,8 @@ func TestChatCompletions_BudgetExhausted_RejectsWithReason(t *testing.T) {
 		Messages: []ClientMessage{{Role: "user", Content: "hi"}},
 	}, map[string]string{"X-Agent-Id": "agent-1"})
 
-	if w.Code != http.StatusTooManyRequests {
-		t.Fatalf("status = %d, body = %s, want 429", w.Code, w.Body.String())
+	if w.Code != http.StatusPaymentRequired {
+		t.Fatalf("status = %d, body = %s, want 402", w.Code, w.Body.String())
 	}
 	var errResp ErrorResponse
 	if err := json.Unmarshal(w.Body.Bytes(), &errResp); err != nil {
@@ -306,6 +306,9 @@ func TestChatCompletions_BudgetPressure_AdvisorSwitchesModel(t *testing.T) {
 	if resp.BudgetAdvisory == "" {
 		t.Error("expected budget_advisory to be set")
 	}
+	if got := resp.Choices[0].Message.Content; !strings.HasPrefix(got, "[Budget Governor] Near your cap: this reply is from mock-small instead of mock-large.") {
+		t.Errorf("reply must start with a visible reroute notice, got %q", got)
+	}
 }
 
 func TestChatCompletions_AgentBoundKey_SpendsAsItsAgent(t *testing.T) {
@@ -320,8 +323,8 @@ func TestChatCompletions_AgentBoundKey_SpendsAsItsAgent(t *testing.T) {
 
 	// No header: still capped as Bob, not just the team pool.
 	w := doRequest(env.router, http.MethodPost, "/v1/chat/completions", key, msg, nil)
-	if w.Code != http.StatusTooManyRequests {
-		t.Fatalf("no header: status = %d, body = %s, want 429 from bob's cap", w.Code, w.Body.String())
+	if w.Code != http.StatusPaymentRequired {
+		t.Fatalf("no header: status = %d, body = %s, want 402 from bob's cap", w.Code, w.Body.String())
 	}
 	var errResp ErrorResponse
 	json.Unmarshal(w.Body.Bytes(), &errResp)

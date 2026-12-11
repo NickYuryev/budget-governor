@@ -35,7 +35,7 @@ groups:
           description: >
             {{ $labels.member }} ({{ $labels.team }}) spent past 80% of their
             daily dollar cap in the last 24h. At 100% the gateway starts
-            returning 429 for them. Raise it with
+            returning 402 for them. Raise it with
             `python3 scripts/team.py cap {{ $labels.member }} --daily N`.
           runbook: docs/RUNBOOK.md#memberneardailycap
 

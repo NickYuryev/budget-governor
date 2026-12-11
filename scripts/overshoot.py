@@ -158,11 +158,11 @@ def main() -> int:
 
     result = {
         "target": args.target, "cap_usd": args.cap, "burst": args.burst,
-        # LiteLLM answers an exhausted key with 400/401/422 depending on version; the gateway with 429.
+        # LiteLLM answers an exhausted key with 400/401/422 depending on version; the gateway with 402.
         "allowed": statuses.get(200, 0),
         "served_by": dict(Counter(b["model"] for st, b in results if st == 200)),
-        "blocked": sum(v for k, v in statuses.items() if k in (400, 401, 422, 429)),
-        "other": {str(k): v for k, v in statuses.items() if k not in (200, 400, 401, 422, 429)},
+        "blocked": sum(v for k, v in statuses.items() if k in (400, 401, 402, 422)),
+        "other": {str(k): v for k, v in statuses.items() if k not in (200, 400, 401, 402, 422)},
         "errors": dict(Counter(str(b.get("error", b))[:120] for st, b in results if st != 200).most_common(3)),
         "spent_usd": round(total, 6), "reported_usd": round(reported, 6), "overshoot_usd": round(max(0.0, total - args.cap), 6),
         "overshoot_pct": round(max(0.0, total - args.cap) / args.cap * 100, 1),

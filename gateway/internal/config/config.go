@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -55,6 +56,11 @@ type Config struct {
 	OpenRouterAPIKey   string
 	OpenRouterBaseURL  string
 	OpenRouterSimulate bool
+	// RerouteToolModels: the models an agent request (one with tools) may
+	// be rerouted to near a cap. mistral-nemo is left out on purpose: in
+	// opencode it answered with code instead of editing files (0 of 2 runs),
+	// while mistral-small-3.2 fixed the file in 2 of 2.
+	RerouteToolModels []string
 
 	// SpendBackend selects the SpendWriter's sink: "postgres" (default,
 	// used by docker-compose and tests), "dynamo" (AWS deploy), or "both"
@@ -91,6 +97,7 @@ func Load() (*Config, error) {
 		OpenRouterAPIKey:         getEnv("OPENROUTER_API_KEY", ""),
 		OpenRouterBaseURL:        getEnv("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1"),
 		OpenRouterSimulate:       getEnv("OPENROUTER_SIMULATE", "true") != "false",
+		RerouteToolModels:        strings.FieldsFunc(getEnv("REROUTE_TOOL_MODELS", "mistralai/mistral-small-3.2-24b-instruct"), func(r rune) bool { return r == ',' || r == ' ' }),
 		SpendBackend:             getEnv("SPEND_BACKEND", "postgres"),
 		SpendDynamoTable:         getEnv("SPEND_DYNAMO_TABLE", ""),
 		AWSRegion:                getEnv("AWS_REGION", "eu-west-2"),

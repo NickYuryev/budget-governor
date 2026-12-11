@@ -206,7 +206,7 @@ func nothingCanFit(refs []budget.BucketRef, d budget.Decision, model string, est
 func (h *Handler) handleBudgetPressure(c *gin.Context, req provider.Request, refs []budget.BucketRef, decision budget.Decision, estTokensIn int, estTokens int64, estUSD float64, start time.Time) {
 	if nothingCanFit(refs, decision, req.Model, estTokensIn, h.PolicyConfig.MinPartialAllowanceTokens) {
 		h.Metrics.AdvisorInvocations.WithLabelValues(req.TenantID, "skipped_exhausted").Inc()
-		h.reject(c, req, decision, policy.Outcome{}, start)
+		h.reject(c, req, refs, decision, policy.Outcome{}, start)
 		return
 	}
 	advisorCtx, cancel := context.WithTimeout(c.Request.Context(), 300*time.Millisecond)
@@ -243,6 +243,7 @@ func (h *Handler) handleBudgetPressure(c *gin.Context, req provider.Request, ref
 		RemainingUSD:    decision.RemainingUSD,
 		FailedScope:     decision.FailedScope,
 		FailReason:      decision.Reason,
+		HasTools:        hasTools(req),
 	}, suggestions, h.PolicyConfig)
 
 	switch policyOutcome.Action {
@@ -260,10 +261,11 @@ func (h *Handler) handleBudgetPressure(c *gin.Context, req provider.Request, ref
 		if err == nil && retryDecision.Allowed {
 			// decision_reason keeps the model the caller asked for, so spend
 			// views can show what the reroute saved.
-			h.dispatchAdvised(c, retryReq, refs, retryTokens, retryUSD, "rerouted_from:"+req.Model, policyOutcome.Advice, start)
+			notice := rerouteNotice(req.Model, retryReq.Model, decision.RemainingUSD)
+			h.dispatchAdvised(c, retryReq, refs, retryTokens, retryUSD, "rerouted_from:"+req.Model, policyOutcome.Advice, notice, start)
 			return
 		}
-		h.reject(c, req, decision, policyOutcome, start)
+		h.reject(c, req, refs, decision, policyOutcome, start)
 
 	case policy.ActionPartialAllowance:
 		retryReq := req
@@ -273,28 +275,32 @@ func (h *Handler) handleBudgetPressure(c *gin.Context, req provider.Request, ref
 
 		retryDecision, err := h.Enforcer.CheckAndDecrement(c.Request.Context(), refs, retryTokens, retryUSD)
 		if err == nil && retryDecision.Allowed {
-			h.dispatchAdvised(c, retryReq, refs, retryTokens, retryUSD, "capped_max_tokens", policyOutcome.Advice, start)
+			notice := shortenedNotice(policyOutcome.MaxTokens, decision.RemainingUSD)
+			h.dispatchAdvised(c, retryReq, refs, retryTokens, retryUSD, "capped_max_tokens", policyOutcome.Advice, notice, start)
 			return
 		}
-		h.reject(c, req, decision, policyOutcome, start)
+		h.reject(c, req, refs, decision, policyOutcome, start)
 
 	default:
-		h.reject(c, req, decision, policyOutcome, start)
+		h.reject(c, req, refs, decision, policyOutcome, start)
 	}
 }
 
-func (h *Handler) reject(c *gin.Context, req provider.Request, decision budget.Decision, outcome policy.Outcome, start time.Time) {
+// reject refuses a call that doesn't fit the budget. It answers 402, like
+// OpenRouter does when credits run out: clients retry a 429 (opencode did
+// for 75 s), but waiting doesn't bring a spent budget back.
+func (h *Handler) reject(c *gin.Context, req provider.Request, refs []budget.BucketRef, decision budget.Decision, outcome policy.Outcome, start time.Time) {
 	reason := outcome.Reason
 	if reason == "" {
 		reason = decision.Reason
 	}
-	h.finish(c, req, nil, decision, "rejected", string(reason), start, provider.Usage{}, 0, http.StatusTooManyRequests)
+	h.finish(c, req, nil, decision, "rejected", string(reason), start, provider.Usage{}, 0, http.StatusPaymentRequired)
 
-	resp := ErrorResponse{}.withMessage("budget exceeded: "+string(reason), string(reason))
+	resp := ErrorResponse{}.withMessage(blockedMessage(refs, decision, time.Now()), string(reason))
 	resp.Error.RemainingTokens = decision.RemainingTokens
 	resp.Error.RemainingUSD = decision.RemainingUSD
 	resp.Error.Advice = outcome.Advice
-	c.JSON(http.StatusTooManyRequests, resp)
+	c.JSON(http.StatusPaymentRequired, resp)
 }
 
 // recentCalls fetches the last 20 spend_events for this agent to give the
@@ -331,18 +337,19 @@ func (h *Handler) recentCalls(ctx context.Context, tenantID, agentID string) []C
 
 // dispatch performs the actual upstream call for an allowed request.
 func (h *Handler) dispatch(c *gin.Context, req provider.Request, refs []budget.BucketRef, estTokens int64, estUSD float64, decisionLabel, reason string, start time.Time) {
-	h.doDispatch(c, req, refs, estTokens, estUSD, decisionLabel, reason, "", start)
+	h.doDispatch(c, req, refs, estTokens, estUSD, decisionLabel, reason, "", "", start)
 }
 
-func (h *Handler) dispatchAdvised(c *gin.Context, req provider.Request, refs []budget.BucketRef, estTokens int64, estUSD float64, reason, advice string, start time.Time) {
-	h.doDispatch(c, req, refs, estTokens, estUSD, "advised_retry", reason, advice, start)
+func (h *Handler) dispatchAdvised(c *gin.Context, req provider.Request, refs []budget.BucketRef, estTokens int64, estUSD float64, reason, advice, notice string, start time.Time) {
+	h.doDispatch(c, req, refs, estTokens, estUSD, "advised_retry", reason, advice, notice, start)
 }
 
-func (h *Handler) doDispatch(c *gin.Context, req provider.Request, refs []budget.BucketRef, estTokens int64, estUSD float64, decisionLabel, reason, advice string, start time.Time) {
+// notice, when set, is prepended to the reply text (see notice.go).
+func (h *Handler) doDispatch(c *gin.Context, req provider.Request, refs []budget.BucketRef, estTokens int64, estUSD float64, decisionLabel, reason, advice, notice string, start time.Time) {
 	p := h.Router.Select(req.Model)
 
 	if req.Stream {
-		h.streamDispatch(c, req, refs, estTokens, estUSD, decisionLabel, advice, start, p)
+		h.streamDispatch(c, req, refs, estTokens, estUSD, decisionLabel, advice, notice, start, p)
 		return
 	}
 
@@ -362,7 +369,11 @@ func (h *Handler) doDispatch(c *gin.Context, req provider.Request, refs []budget
 	h.finish(c, req, refs, budget.Decision{Allowed: true}, decisionLabel, reason, start, resp.Usage, actualUSD, http.StatusOK)
 
 	if resp.Raw != nil {
-		writeRawCompletion(c, resp.Raw, actualUSD, advice)
+		raw := resp.Raw
+		if notice != "" {
+			raw = injectNotice(raw, notice)
+		}
+		writeRawCompletion(c, raw, actualUSD, advice)
 		return
 	}
 
@@ -373,7 +384,7 @@ func (h *Handler) doDispatch(c *gin.Context, req provider.Request, refs []budget
 		CostUSD: actualUSD,
 		Choices: []ClientChatChoice{{
 			Index:        0,
-			Message:      ClientMessage{Role: "assistant", Content: resp.Content},
+			Message:      ClientMessage{Role: "assistant", Content: notice + resp.Content},
 			FinishReason: resp.FinishReason,
 		}},
 		Usage: ClientChatUsage{

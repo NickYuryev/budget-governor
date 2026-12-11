@@ -104,13 +104,15 @@ func main() {
 		SimulateOpenRouter: cfg.OpenRouterSimulate,
 	}
 
+	policyConfig := policy.DefaultConfig()
+	policyConfig.ToolModels = cfg.RerouteToolModels
 	handler := &proxy.Handler{
 		AuthStore:    authStore,
 		ConfigCache:  configCache,
 		Enforcer:     enforcer,
 		Router:       router,
 		Advisor:      proxy.NewAdvisorClient(cfg.AdvisorURL, cfg.AdvisorTimeout),
-		PolicyConfig: policy.DefaultConfig(),
+		PolicyConfig: policyConfig,
 		Metrics:      metrics,
 		Logger:       asyncLogger,
 		SpendWriter:  spendWriter,

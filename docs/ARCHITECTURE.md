@@ -53,7 +53,7 @@ sequenceDiagram
             P-->>G: Response
             G-->>C: Response + X-Budget-Advisory header
         else policy grants partial allowance or rejects
-            G-->>C: 429 with decision_reason + remaining budget
+            G-->>C: 402 with decision_reason + remaining budget
         end
         G-->>PG: Async batched write: spend_event (decision=rejected/advised)
         G-->>G: Emit structured log + Prometheus metrics (rejection_total{reason})

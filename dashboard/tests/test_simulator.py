@@ -20,7 +20,7 @@ def run_one_member(monkeypatch, responses: list[httpx.Response], key: str = "jon
             return next(calls)
         except StopIteration:
             sim.running = False
-            return httpx.Response(429, json={})
+            return httpx.Response(402, json={})
 
     sim = Simulator("http://gw")
     sim.stats = {m.key: simmod.MemberStats() for m in MEMBERS}
@@ -44,7 +44,7 @@ def test_classifies_allowed_rerouted_blocked_and_ignores_not_ready(monkeypatch):
         ok("mistralai/something-cheaper"),
     ])
     assert st.rerouted == 1
-    assert st.blocked == 1  # the final scripted 429
+    assert st.blocked == 1  # the final scripted 402
     assert st.calls == 3  # the not-ready 403 is not counted
 
 

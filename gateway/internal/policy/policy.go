@@ -8,6 +8,8 @@
 package policy
 
 import (
+	"slices"
+
 	"github.com/NickYuryev/budget-governor/gateway/internal/budget"
 	"github.com/NickYuryev/budget-governor/gateway/internal/provider"
 )
@@ -45,6 +47,9 @@ type Context struct {
 	RemainingUSD    float64
 	FailedScope     budget.Scope
 	FailReason      budget.RejectReason
+	// HasTools marks an agent request (it carries tool definitions): a
+	// weaker model or a cut-off reply breaks the agent's tool loop.
+	HasTools bool
 }
 
 // Config tunes the policy engine's acceptance thresholds. Loaded from
@@ -58,6 +63,9 @@ type Config struct {
 	// allowance worth granting -- below this a retry is unlikely to
 	// produce a useful response, so it's treated as equivalent to reject.
 	MinPartialAllowanceTokens int64
+	// ToolModels are the only models a request with tools may be rerouted
+	// to; empty means such requests are never rerouted, only blocked.
+	ToolModels []string
 }
 
 // DefaultConfig returns the gateway's out-of-the-box policy thresholds.
@@ -101,7 +109,7 @@ type Outcome struct {
 // If no suggestion is acceptable, Decide falls back to the deterministic
 // reject the budget enforcer already computed (ctx.FailReason), optionally
 // carrying advisory text from the best-ranked-but-not-actionable
-// suggestion so the client still learns something useful from the 429.
+// suggestion so the client still learns something useful from the 402.
 func Decide(ctx Context, suggestions []Suggestion, cfg Config) Outcome {
 	var advisoryNote string
 
@@ -112,6 +120,9 @@ func Decide(ctx Context, suggestions []Suggestion, cfg Config) Outcome {
 
 		switch s.Type {
 		case SuggestionSwitchModel:
+			if ctx.HasTools && !slices.Contains(cfg.ToolModels, s.SuggestedModel) {
+				continue
+			}
 			if isVerifiedCheaperModel(ctx.RequestedModel, s.SuggestedModel) {
 				return Outcome{
 					Action: ActionRetryWithModel,
@@ -121,6 +132,9 @@ func Decide(ctx Context, suggestions []Suggestion, cfg Config) Outcome {
 			}
 
 		case SuggestionReduceMaxTokens:
+			if ctx.HasTools {
+				continue // a truncated tool call is a broken edit, not a shorter answer
+			}
 			allowance := s.SuggestedMaxTokens
 			if allowance > int64(ctx.RemainingTokens) {
 				allowance = int64(ctx.RemainingTokens)
@@ -145,6 +159,17 @@ func Decide(ctx Context, suggestions []Suggestion, cfg Config) Outcome {
 		default:
 			// Unrecognized suggestion type: ignored by design, see
 			// docs/DECISIONS.md ADR-003.
+		}
+	}
+
+	// An agent request the advisor found no approved model for still gets
+	// the configured ones, in order: the advisor tends to suggest the
+	// cheapest model, which is the one agents can't work with.
+	if ctx.HasTools {
+		for _, m := range cfg.ToolModels {
+			if isVerifiedCheaperModel(ctx.RequestedModel, m) {
+				return Outcome{Action: ActionRetryWithModel, Model: m}
+			}
 		}
 	}
 

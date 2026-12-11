@@ -138,7 +138,7 @@ type ClientChatResponse struct {
 	CostUSD        float64 `json:"cost_usd,omitempty"`
 }
 
-// ErrorResponse is returned for both budget rejections (429) and
+// ErrorResponse is returned for both budget rejections (402) and
 // upstream/provider failures (4xx/5xx), always carrying a machine-
 // readable Reason alongside the human Message.
 type ErrorResponse struct {

@@ -19,6 +19,7 @@ import (
 // unmodified.
 type sseChunkWriter struct {
 	c            *gin.Context
+	notice       string // sent as the first text delta, then cleared
 	id           string
 	model        string
 	flusher      http.Flusher
@@ -27,6 +28,7 @@ type sseChunkWriter struct {
 }
 
 type sseDelta struct {
+	Role    string `json:"role,omitempty"`
 	Content string `json:"content,omitempty"`
 }
 
@@ -56,6 +58,18 @@ func (w *sseChunkWriter) ensureHeaders() {
 
 func (w *sseChunkWriter) Write(chunk provider.StreamChunk) error {
 	w.ensureHeaders()
+
+	if w.notice != "" {
+		b, err := json.Marshal(sseChunkPayload{ID: w.id, Object: "chat.completion.chunk", Model: w.model,
+			Choices: []sseChoice{{Delta: sseDelta{Role: "assistant", Content: w.notice}}}})
+		w.notice = ""
+		if err != nil {
+			return err
+		}
+		if err := w.writeData(b); err != nil {
+			return err
+		}
+	}
 
 	if chunk.Done {
 		w.finalUsage = chunk.Usage
@@ -107,7 +121,7 @@ func (w *sseChunkWriter) writeData(b []byte) error {
 // budget was already reserved by the caller before this runs, and is
 // reconciled against actual usage once the stream's terminal chunk
 // (carrying Usage) arrives.
-func (h *Handler) streamDispatch(c *gin.Context, req provider.Request, refs []budget.BucketRef, estTokens int64, estUSD float64, decisionLabel, advice string, start time.Time, p provider.Provider) {
+func (h *Handler) streamDispatch(c *gin.Context, req provider.Request, refs []budget.BucketRef, estTokens int64, estUSD float64, decisionLabel, advice, notice string, start time.Time, p provider.Provider) {
 	flusher, ok := c.Writer.(http.Flusher)
 	if !ok {
 		// Should not happen with gin's default ResponseWriter, but fail
@@ -116,7 +130,7 @@ func (h *Handler) streamDispatch(c *gin.Context, req provider.Request, refs []bu
 		return
 	}
 
-	writer := &sseChunkWriter{c: c, id: req.TraceID, model: req.Model, flusher: flusher}
+	writer := &sseChunkWriter{c: c, id: req.TraceID, model: req.Model, flusher: flusher, notice: notice}
 	if advice != "" {
 		c.Header("X-Budget-Advisory", advice)
 	}

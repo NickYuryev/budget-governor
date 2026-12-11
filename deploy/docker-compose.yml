@@ -64,6 +64,8 @@ services:
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
       # Simulated (no spend) unless set to "false" for a real run.
       OPENROUTER_SIMULATE: ${OPENROUTER_SIMULATE:-true}
+      # Models an agent request (one with tools) may be moved to near a cap.
+      REROUTE_TOOL_MODELS: ${REROUTE_TOOL_MODELS:-mistralai/mistral-small-3.2-24b-instruct}
     ports:
       - "8080:8080"
       - "9090:9090"

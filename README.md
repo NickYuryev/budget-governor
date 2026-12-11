@@ -4,7 +4,7 @@
 
 <p align="center">
   <b>Give every teammate's AI agent its own spending cap, on one shared API key.</b><br>
-  A drop-in gateway for OpenAI-compatible agents. Runaway loops get a <code>429</code>, not your credit card.
+  A drop-in gateway for OpenAI-compatible agents. Runaway loops get a <code>402</code>, not your credit card.
 </p>
 
 <p align="center">
@@ -39,7 +39,7 @@ checked before it is sent:
 | Feature | What it means |
 |---|---|
 | **Per-person keys** | Bob's key always spends Bob's budget. He can't use Sarah's, and he never sees the real key. |
-| **Hard caps** | Over budget means a `429`. Only that person stops. Everyone else keeps working. |
+| **Hard caps** | Over budget means a `402` with a plain message ("Not enough left in your $25.00 cap... resets at 00:00 UTC"). Only that person stops. Everyone else keeps working. |
 | **Caps mean caps** | A $25/day cap is at most $25 per day. Lower it mid-day and it counts what was already spent. Event totals that never reset work too. |
 | **Soft landing** | Running low? The gateway can switch the call to a cheaper model before blocking it. |
 | **Real agent support** | Tools, tool calls, images and streaming all work, for both GPT and Claude models. |
@@ -62,7 +62,7 @@ module at `~$78/mo`. See [docs/aws-deploy.md](docs/aws-deploy.md).
   Bob's agent ──┐                                ┌──► Anthropic
   Sarah's     ──┼──►  GATEWAY  ① who is this?    ├──► OpenAI
   Kyle's      ──┘             ② can they afford it?
-                              ③ forward, or block with 429
+                              ③ forward, or block with 402
                               ④ record the real cost
 ```
 
@@ -70,7 +70,7 @@ module at `~$78/mo`. See [docs/aws-deploy.md](docs/aws-deploy.md).
 2. **Can they afford it?** It estimates the cost and checks two wallets in
    Redis at once: the person's and the team's. Both must have room.
 3. **Forward or block.** If yes, the call goes to Anthropic or OpenAI with the
-   real key. If no, it can try a cheaper model, otherwise it returns `429`.
+   real key. If no, it can try a cheaper model, otherwise it returns `402`.
 4. **Record.** The real cost comes back, the estimate is corrected, and one row
    lands in the Postgres ledger. Dashboards and alerts read from there.
 
@@ -234,8 +234,8 @@ gateway translates to Anthropic and back.
    ┌────┴─────────────────────┐
    ▼                          ▼
  cheaper option fits        nothing fits
- → run it, response says    → 429 over_agent_budget
-   "budget_advisory: ..."     Bob's agent stops. Nobody else does.
+ → run it; the reply starts  → 402 over_agent_budget
+   with a one-line notice     Bob's agent stops. Nobody else does.
 ```
 
 The AI advisor only **suggests**. It can never approve spending.
@@ -256,7 +256,7 @@ released at once against a fresh $0.50 budget, same prices and latency:
 Neither overspends. Budget Governor gets more work out of the same money:
 each call reserves its worst-case cost, then gives the unused part back the
 moment the call returns, and calls that no longer fit get a cheaper model
-instead of a 429. Method, raw numbers and how to rerun it:
+instead of being blocked. Method, raw numbers and how to rerun it:
 [docs/evidence/overshoot.md](docs/evidence/overshoot.md).
 
 If you only need simple per-key caps, LiteLLM has far more provider

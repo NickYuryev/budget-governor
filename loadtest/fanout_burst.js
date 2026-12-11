@@ -13,7 +13,7 @@
 // pressure, same as internal/budget/bucket_test.go's
 // TestCheckAndDecrement_ConcurrentRequestsNeverOverspend, just at
 // production-scale concurrency instead of 50 goroutines. Expect a mix
-// of 200s and 429s; what matters for the headline p99 claim is the
+// of 200s and 402s; what matters for the headline p99 claim is the
 // latency of the ALLOWED requests specifically (tagged below and
 // reported separately), not the overall mix.
 //
@@ -102,7 +102,7 @@ export default function () {
     allowedCount.add(1);
     allowedLatency.add(res.timings.duration);
     check(res, { 'allowed: has content': (r) => !!JSON.parse(r.body).choices?.[0]?.message?.content });
-  } else if (res.status === 429) {
+  } else if (res.status === 402) {
     rejectedCount.add(1);
     rejectedLatency.add(res.timings.duration);
     check(res, { 'rejected: has reason': (r) => !!JSON.parse(r.body).error?.reason });

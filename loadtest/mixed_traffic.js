@@ -81,7 +81,7 @@ export default function () {
   );
 
   check(res, {
-    'status is 200 or 429': (r) => r.status === 200 || r.status === 429,
+    'status is 200 or 402': (r) => r.status === 200 || r.status === 402,
   });
 
   sleep(randomIntBetween(0, 200) / 1000);

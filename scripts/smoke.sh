@@ -93,7 +93,7 @@ echo "=== 8. Triggering a budget-exhaustion scenario (fresh tenant, \$0.05 cap, 
 # The seeded budgets are dollars, and a mock call costs ~$0.002, so they
 # can't be exhausted quickly. A throwaway tenant with a tiny cap can.
 OVERSHOOT=$(python3 "$(dirname "$0")/overshoot.py" governor --cap 0.05 --burst 50 --settle 1 | tail -n1)
-# Over budget, a call is either blocked (429) or rerouted to a cheaper model.
+# Over budget, a call is either blocked (402) or rerouted to a cheaper model.
 BLOCKED=$(echo "$OVERSHOOT" | jq -r '.blocked')
 REROUTED=$(echo "$OVERSHOOT" | jq -r '[.served_by | to_entries[] | select(.key != "mock-large") | .value] | add // 0')
 OVER=$(echo "$OVERSHOOT" | jq -r '.overshoot_usd')

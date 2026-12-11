@@ -12,7 +12,7 @@ spend from anyone else's, and you hear about it before a cap is hit.
  Bob's agent ─┤                                      │
  Sarah's    ──┤  Gateway: whose key is this?         ├──> Anthropic / OpenAI
  Kyle's     ──┤  is their cap and the team cap OK?   │    (the one real key
-              │  yes -> forward. no -> 429.          │     lives only here)
+              │  yes -> forward. no -> 402.          │     lives only here)
               └──────────────────────────────────────┘
 ```
 
@@ -51,8 +51,15 @@ Each `add` prints that member's key and setup lines. The key is shown once.
 A cap is a hard limit on spend per day (UTC): a member with $25 can't spend
 more than $25 between two midnights, and changing a cap counts what they
 have already spent that day. When a member is close to their cap, the gateway may switch
-a call to a cheaper model (the response carries `budget_advisory`) before
-it starts returning 429.
+a call to a cheaper model before it blocks them. They always see it: the reply
+starts with a one-line `[Budget Governor]` notice naming both models. Agent
+requests (ones that send tools, like opencode's) only switch to models in
+`REROUTE_TOOL_MODELS` (default `mistralai/mistral-small-3.2-24b-instruct`,
+which completed opencode edits in testing; `mistral-nemo` did not) and are
+never cut short. When nothing fits, the gateway answers `402` with a
+sentence saying which cap ran out and when it resets. It uses 402 rather
+than 429, like OpenRouter does for spent credits, because agents retry a
+429 for a minute or more before showing it.
 
 ## 3. What each member does
 

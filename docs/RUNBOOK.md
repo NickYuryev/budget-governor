@@ -56,7 +56,7 @@ a budget ceiling that's simply too low for current usage.
    repeatedly), that agent's operator should be notified — the token
    bucket will still hard-enforce the ceiling once reached, so this is
    not an emergency, but it is worth investigating before the tenant
-   starts seeing 429s.
+   starts seeing 402s (budget blocked).
 3. If it's legitimate, expected demand, raise the tenant's budget via
    `POST /v1/budgets/{tenant_id}` (admin scope) ahead of exhaustion
    rather than after.

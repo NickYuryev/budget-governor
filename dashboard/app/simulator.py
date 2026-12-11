@@ -125,7 +125,7 @@ class Simulator:
                     st.calls -= 1  # budgets not loaded by the gateway yet: wait, don't count it
                     await asyncio.sleep(1)
                     continue
-                elif r.status_code == 429:
+                elif r.status_code == 402:  # budget blocked
                     st.blocked += 1
                     st.last_status = "blocked"
                     pause = (pause[0] * 2, pause[1] * 2)  # a blocked agent backs off

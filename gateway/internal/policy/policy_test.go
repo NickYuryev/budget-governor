@@ -211,3 +211,34 @@ func TestDecide_Deterministic(t *testing.T) {
 		}
 	}
 }
+
+// An agent request (with tools) may only move to an approved model, and is
+// never cut short: either breaks the agent's tool loop.
+func TestDecide_ToolRequestsStayOnApprovedModels(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.ToolModels = []string{"claude-sonnet-5"}
+	ctx := baseCtx()
+	ctx.HasTools = true
+	switchTo := func(m string) []Suggestion {
+		return []Suggestion{{Type: SuggestionSwitchModel, SuggestedModel: m, Confidence: 0.9}}
+	}
+	cfg.ToolModels = []string{"claude-fable-5-1"} // approved but dearer: never a reroute target
+	if out := Decide(ctx, switchTo("claude-haiku-4-5"), cfg); out.Action != ActionReject {
+		t.Errorf("unapproved model for a tool request: got %+v, want reject", out)
+	}
+	cfg.ToolModels = []string{"claude-sonnet-5"}
+	if out := Decide(ctx, nil, cfg); out.Action != ActionRetryWithModel || out.Model != "claude-sonnet-5" {
+		t.Errorf("no advisor suggestion: an approved cheaper model must still be tried, got %+v", out)
+	}
+	if out := Decide(ctx, switchTo("claude-sonnet-5"), cfg); out.Action != ActionRetryWithModel || out.Model != "claude-sonnet-5" {
+		t.Errorf("approved model for a tool request: got %+v", out)
+	}
+	cut := []Suggestion{{Type: SuggestionReduceMaxTokens, SuggestedMaxTokens: 200, Confidence: 0.9}}
+	if out := Decide(ctx, cut, Config{MinConfidence: 0.6}); out.Action != ActionReject {
+		t.Errorf("tool request must not be cut short: got %+v", out)
+	}
+	ctx.HasTools = false
+	if out := Decide(ctx, switchTo("claude-haiku-4-5"), cfg); out.Action != ActionRetryWithModel {
+		t.Errorf("plain chat keeps the old behaviour: got %+v", out)
+	}
+}
