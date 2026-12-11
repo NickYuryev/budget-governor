@@ -36,28 +36,35 @@ function skeleton(tbody, cols, rows) {
     el("tr", { class: "skeleton" }, ...Array.from({ length: cols }, () => el("td", {}, el("span"))))));
 }
 
-function nowText(m, teamOut) {
-  if (m.status === "blocked") return teamOut ? "Team budget gone" : "Blocked at cap";
-  if (m.status === "rerouted") return "Moved to " + short(m.last_model);
+// Why a member was last blocked, from their newest blocked call in the feed.
+function blockReason(s, key) {
+  const f = s.feed.find((x) => x.member === key && x.decision === "blocked");
+  return f && f.reason === "over_tenant_budget" ? "team" : "cap";
+}
+
+function statusText(s, m) {
+  if (m.status === "blocked") return blockReason(s, m.key) === "team" ? "Blocked · team" : "Blocked · cap";
+  if (m.status === "rerouted") return "Rerouted";
   if (m.status === "error") return "Error";
-  if (m.status === "ok") return m.maxxer && m.maxxingNow ? "Pasting the whole repo" : "Working";
+  if (m.status === "ok") return "Active";
   return "Idle";
 }
 
-function renderPeople(s, teamOut) {
+function renderPeople(s) {
   const rows = s.members.map((m) => {
-    m.maxxingNow = s.maxxing;
     const capped = m.budget_usd != null;
     const pct = capped ? Math.min(100, (m.spent_usd / m.budget_usd) * 100) : 0;
     const fill = el("span", { class: "cap__fill" + (pct >= 99 ? " cap__fill--full" : "") });
     fill.style.width = pct + "%";
     const cap = capped
-      ? el("div", { class: "cap" }, el("span", { class: "cap__track" }, fill), el("span", { class: "cap__text", text: usd(m.spent_usd) + " of " + usd(m.budget_usd) }))
-      : el("span", { class: "cap__text", text: "No personal cap" });
-    const state = el("span", { class: "state state--" + (m.status === "idle" ? "ok" : m.status), text: nowText(m, teamOut) });
-    return el("tr", { class: m.status === "blocked" ? "is-blocked" : "" },
-      el("td", {}, el("span", { class: "person", text: m.name }), el("span", { class: "role", text: m.role })),
-      el("td", { class: "model", text: short(m.model) }),
+      ? el("div", { class: "cap" }, el("span", { class: "cap__track" }, fill), el("span", { class: "cap__text", text: usd(m.spent_usd) + " / " + usd(m.budget_usd) }))
+      : el("span", { class: "cap__text", text: "No cap" });
+    const state = el("span", { class: "state state--" + (m.status === "idle" ? "ok" : m.status), text: statusText(s, m) });
+    const spike = m.maxxer && s.maxxing ? el("span", { class: "tag", text: "Spike" }) : null;
+    return el("tr", { class: "row--" + m.status },
+      el("td", {}, el("span", { class: "person", text: m.name }), spike, el("span", { class: "role", text: m.role })),
+      el("td", { class: "model" }, short(m.model),
+        m.status === "rerouted" && m.last_model ? el("span", { class: "served", text: "→ " + short(m.last_model) }) : null),
       el("td", {}, cap),
       el("td", { class: "num", text: usd(m.spent_usd) }),
       el("td", { class: "num", text: String(m.rerouted) }),
@@ -72,90 +79,77 @@ function renderFeed(s) {
   if (key === lastFeedKey) return;
   lastFeedKey = key;
   if (!s.feed.length) {
-    $("feed").replaceChildren(el("tr", { class: "empty" }, el("td", { colspan: "7", text: "Calls appear here as the agents make them." })));
+    $("feed").replaceChildren(el("tr", { class: "empty" }, el("td", { colspan: "7", text: "No calls yet" })));
     return;
   }
   const names = Object.fromEntries(s.members.map((m) => [m.key, m.name]));
-  const label = { allowed: "Allowed", rerouted: "Moved down a rung" };
+  const label = { allowed: "Allowed", rerouted: "Rerouted" };
   $("feed").replaceChildren(...s.feed.slice(0, 15).map((f) => {
     const blocked = f.decision === "blocked";
-    const why = f.reason === "over_tenant_budget" ? "Blocked, team out" : "Blocked at cap";
-    return el("tr", { class: blocked ? "row-blocked" : "" },
+    const why = f.reason === "over_tenant_budget" ? "Blocked · team" : "Blocked · cap";
+    return el("tr", { class: "row-" + f.decision },
       el("td", { class: "muted", text: new Date(f.at).toLocaleTimeString([], { hour12: false }) }),
       el("td", { text: names[f.member] || f.member }),
       el("td", { text: short(f.requested) }),
-      el("td", { class: blocked ? "muted" : "", text: blocked ? "Nothing" : short(f.served) }),
+      el("td", { class: blocked ? "muted" : "", text: blocked ? "—" : short(f.served) }),
       el("td", { class: "num", text: blocked ? "0" : f.tokens.toLocaleString() }),
       el("td", { class: "num", text: usd(f.cost_usd) }),
       el("td", { class: "decision decision--" + f.decision, text: blocked ? why : label[f.decision] }));
   }));
 }
 
+function teamState(s) {
+  if (s.starting) return ["Starting", "wait"];
+  if (!s.team) return ["No run", "idle"];
+  if (s.team.spent_usd >= s.team.budget_usd * 0.98) return ["Exhausted", "out"];
+  return s.running ? ["Running", "run"] : ["Stopped", "idle"];
+}
+
 function renderTeam(s) {
+  const [label, kind] = teamState(s);
+  const pill = $("team-state");
+  pill.textContent = label;
+  pill.className = "pill pill--" + kind;
+  document.querySelector(".band").classList.toggle("is-out", kind === "out");
+  if (!s.team) return;
   const t = s.team;
   const max = s.members.find((m) => m.maxxer);
   const maxSpent = max ? max.spent_usd : 0;
   const others = t.spent_usd - maxSpent;
   const left = Math.max(0, t.budget_usd - t.spent_usd);
+  // attempted_usd is an estimate, so only count members the gateway actually rerouted or blocked.
+  const held = s.members.reduce((a, m) => a + (m.rerouted + m.blocked ? Math.max(0, m.attempted_usd - m.spent_usd) : 0), 0);
   $("team-spent").textContent = usd(t.spent_usd);
-  $("team-of").textContent = "of the team’s " + usd(t.budget_usd) + " today";
-  $("meter-others").style.width = Math.min(100, (others / t.budget_usd) * 100) + "%";
+  $("team-of").textContent = "/ " + usd(t.budget_usd) + " daily";
   $("meter-max").style.width = Math.min(100, (maxSpent / t.budget_usd) * 100) + "%";
-  $("meter").setAttribute("aria-label", `Team budget: Max ${usd(maxSpent)}, others ${usd(others)}, ${usd(left)} left`);
+  $("meter-others").style.width = Math.min(100, (others / t.budget_usd) * 100) + "%";
+  const capMark = $("meter-cap");
+  capMark.hidden = !(max && max.budget_usd != null);
+  if (!capMark.hidden) capMark.style.left = Math.min(100, (max.budget_usd / t.budget_usd) * 100) + "%";
+  $("meter").setAttribute("aria-label", `Team budget: Max ${usd(maxSpent)}, rest of team ${usd(others)}, ${usd(left)} remaining`);
   $("leg-max").textContent = usd(maxSpent);
   $("leg-others").textContent = usd(others);
   $("leg-left").textContent = left < 0.005 ? "$0.00" : usd(left);
-
-  const teamOut = t.spent_usd >= t.budget_usd * 0.98;
-  const v = $("verdict");
-  v.className = "verdict";
-  if (teamOut) {
-    v.classList.add("verdict--bad");
-    v.textContent = `Max spent ${Math.round((maxSpent / t.budget_usd) * 100)}% of the team’s budget. Priya, Sam and Jonas are blocked until tomorrow.`;
-  } else if (max && max.status === "blocked" && t.per_person_caps) {
-    v.classList.add("verdict--good");
-    v.textContent = `Max hit his own ${usd(max.budget_usd)} cap. The other three keep working, and the team still has ${usd(left)}.`;
-  } else if (max && max.rerouted > 0 && t.per_person_caps) {
-    v.textContent = "Max is near his cap, so the gateway is moving his calls to the cheapest model.";
-  } else if (s.maxxing) {
-    v.textContent = t.per_person_caps
-      ? "Max is pasting the whole repo into every prompt. Watch his cap."
-      : "Max is pasting the whole repo into every prompt, and nothing stops him but the team budget.";
-  } else if (s.running) {
-    v.textContent = "A normal day: everyone is well inside budget.";
-  } else {
-    v.textContent = s.stop_reason ? "Stopped: " + s.stop_reason + "." : "Stopped. Start the day again to reset every budget.";
-  }
-
-  const ml = $("maxline");
-  if (max && max.attempted_usd > maxSpent * 1.2 && max.attempted_usd > 0.05) {
-    ml.hidden = false;
-    ml.replaceChildren("Max’s agent tried to spend about ", el("strong", { text: usd(max.attempted_usd) }),
-      ". The gateway let through ", el("strong", { text: usd(maxSpent) }), ".");
-  } else {
-    ml.hidden = true;
-  }
-  return teamOut;
+  $("leg-held").textContent = usd(held);
+  $("leg-held-row").hidden = held < 0.01;
 }
 
 function renderControls(s) {
   const live = s.mode === "live";
-  $("mode").textContent = live ? `Live on OpenRouter, ${s.live_calls} of ${s.live_max_calls} calls used` : "Simulated, no spend";
+  $("mode").textContent = live ? `Live · ${s.live_calls}/${s.live_max_calls} calls` : "Sandbox";
   $("mode").classList.toggle("mode--live", live);
   const start = $("start");
   start.disabled = busy || s.starting;
   start.setAttribute("aria-busy", String(s.starting));
-  start.textContent = s.starting ? `Starting in ${s.starts_in_s}s` : s.team ? "Start a new day" : "Start the day";
+  start.textContent = s.starting ? `Starting · ${s.starts_in_s}s` : s.team ? "New run" : "Start run";
   const maxx = $("maxx");
   maxx.disabled = !s.running;
   maxx.setAttribute("aria-pressed", String(s.maxxing));
-  maxx.textContent = s.maxxing ? "Max stops token-maxxing" : "Max goes token-maxxing";
-  $("stop").disabled = !s.running;
   for (const b of document.querySelectorAll("[data-caps]")) {
     b.setAttribute("aria-pressed", String((b.dataset.caps === "true") === caps));
     b.disabled = s.starting;
   }
-  $("clock").textContent = s.running ? `Running for ${s.elapsed_s}s` : "";
+  $("clock").textContent = s.running ? `${Math.floor(s.elapsed_s / 60)}:${String(s.elapsed_s % 60).padStart(2, "0")}` : "";
 }
 
 function renderLadder(s) {
@@ -176,16 +170,15 @@ async function tick() {
     renderControls(s);
     renderLadder(s);
     if (s.team && !capsSynced) { caps = s.team.per_person_caps; capsSynced = true; renderControls(s); }
+    renderTeam(s);
     if (!s.team) {
-      $("people").replaceChildren(el("tr", { class: "empty" }, el("td", { colspan: "7", text: "No one is working yet. Start the day to set up the team and its budgets." })));
-    }
-    if (s.team) {
-      const teamOut = renderTeam(s);
-      renderPeople(s, teamOut);
+      $("people").replaceChildren(el("tr", { class: "empty" }, el("td", { colspan: "7", text: "No run yet" })));
+    } else {
+      renderPeople(s);
       renderFeed(s);
     }
   } catch (e) {
-    toast("Can’t reach the gateway's control plane (" + e.message + "). Retrying every second.");
+    toast("Control plane unreachable: " + e.message + ". Retrying…");
   }
 }
 
@@ -197,7 +190,7 @@ $("start").addEventListener("click", async () => {
   $("start").disabled = true;
   skeleton($("people"), 7, 4);
   lastFeedKey = "";
-  try { await post("/api/run", { per_person_caps: caps }); } catch (e) { toast("Couldn’t start the day: " + e.message); }
+  try { await post("/api/run", { per_person_caps: caps }); } catch (e) { toast("Run failed to start: " + e.message); }
   busy = false;
   tick();
 });

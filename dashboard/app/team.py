@@ -29,13 +29,13 @@ class Member:
 
 
 MEMBERS = [
-    Member("priya", "Priya", "Tech lead, code-review agent", PREMIUM, (2500, 4000), 700, (4, 7),
+    Member("priya", "Priya", "Tech lead · code review", PREMIUM, (2500, 4000), 700, (4, 7),
            "Review this function for bugs in two sentences: def avg(xs): return sum(xs)/len(xs)"),
-    Member("sam", "Sam", "Research agent", STANDARD, (1200, 2000), 500, (3, 5),
+    Member("sam", "Sam", "Analyst · research", STANDARD, (1200, 2000), 500, (3, 5),
            "In two sentences, what is a token bucket rate limiter?"),
-    Member("jonas", "Jonas", "Support triage agent", BUDGET, (600, 1000), 300, (2, 4),
+    Member("jonas", "Jonas", "Support · ticket triage", BUDGET, (600, 1000), 300, (2, 4),
            "Classify this ticket as bug, billing or question: 'I was charged twice this month.'"),
-    Member("max", "Max", "Pastes the whole repo into every prompt", PREMIUM, (2500, 4000), 700, (3, 5),
+    Member("max", "Max", "Engineer · codebase Q&A", PREMIUM, (2500, 4000), 700, (3, 5),
            "Summarise what this codebase does in one sentence.", maxxer=True),
 ]
 
