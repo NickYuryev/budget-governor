@@ -9,6 +9,7 @@ authenticates identically against either service.
 
 from __future__ import annotations
 
+import hashlib
 import secrets
 import string
 
@@ -37,6 +38,25 @@ def verify_key(raw_key: str, hashed_key: str) -> bool:
     except ValueError:
         # Malformed stored hash -- never treat as a match.
         return False
+
+
+# sha256(raw key + stored hash) of pairs that already passed bcrypt. bcrypt
+# costs ~230 ms per check, and every admin call presents a key; callers still
+# look the row up first, so a revoked key is refused without reaching this.
+_verified: set[str] = set()
+_VERIFIED_MAX = 10_000
+
+
+def verify_key_cached(raw_key: str, hashed_key: str) -> bool:
+    digest = hashlib.sha256(f"{raw_key}\0{hashed_key}".encode("utf-8")).hexdigest()
+    if digest in _verified:
+        return True
+    if not verify_key(raw_key, hashed_key):
+        return False
+    if len(_verified) >= _VERIFIED_MAX:
+        _verified.clear()
+    _verified.add(digest)
+    return True
 
 
 def key_prefix(raw_key: str, length: int = 12) -> str:

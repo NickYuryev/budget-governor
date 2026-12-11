@@ -224,6 +224,14 @@ func (s *Store) RunRefreshLoop(ctx context.Context) {
 	}
 }
 
+// Flush drops every cached key so the next request re-checks Postgres;
+// called when keys change, so a revoked key stops working at once.
+func (s *Store) Flush() {
+	s.mu.Lock()
+	s.cache = make(map[string]cacheEntry)
+	s.mu.Unlock()
+}
+
 func (s *Store) evictExpired() {
 	now := time.Now()
 	s.mu.Lock()

@@ -77,6 +77,7 @@ func main() {
 		os.Exit(1)
 	}
 	go configCache.RunRefreshLoop(ctx)
+	go listenForConfigChanges(ctx, cfg.PostgresDSN, logger, configCache.Refresh, authStore.Flush)
 
 	reg := prometheus.NewRegistry()
 	metrics := observability.NewMetrics(reg)

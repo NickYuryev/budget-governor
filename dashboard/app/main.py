@@ -21,8 +21,9 @@ from .team import BUDGET, MEMBERS, PREMIUM, STANDARD, Team
 CONTROLPLANE_URL = os.environ.get("CONTROLPLANE_URL", "http://controlplane:8081")
 GATEWAY_URL = os.environ.get("GATEWAY_URL", "http://gateway:8080")
 LIVE = os.environ.get("OPENROUTER_SIMULATE", "true") == "false"
-# Gateway re-reads budgets every BUDGET_CACHE_TTL_SECONDS; a new team must wait that out.
-BUDGET_SETTLE_S = float(os.environ.get("BUDGET_CACHE_TTL_SECONDS", "5")) + 1
+# The gateway reloads budgets on Postgres NOTIFY (migration 0002); this only
+# covers that round trip before the first call.
+BUDGET_SETTLE_S = 1.0
 STATIC = Path(__file__).resolve().parent.parent / "static"
 
 app = FastAPI(title="budget-governor dashboard")

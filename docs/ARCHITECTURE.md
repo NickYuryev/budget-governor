@@ -105,9 +105,11 @@ because of the one-off bcrypt check on a new key; p99 not yet shown. See
 [docs/evidence/load-local.md](evidence/load-local.md). Within the gateway:
 
 - **Auth**: in-memory LRU cache of `hashed_key -> {tenant_id, scopes}`,
-  refreshed from Postgres by a background goroutine every 60s, or lazily on
-  cache miss (rare — only on first use of a new key or after rotation).
-  No synchronous DB call on the common path.
+  filled lazily on cache miss (rare — only on first use of a new key or
+  after rotation) and dropped as soon as Postgres reports a key change
+  (`LISTEN bg_config_changed`, migration 0002), with a 60s expiry as the
+  fallback. No synchronous DB call on the common path. Budget config is
+  reloaded the same way, so cap changes apply to the next request.
 - **Budget check**: one Redis round trip running one Lua script
   (`EVALSHA`, pre-loaded at startup). Typically <1ms against a local/
   same-AZ Redis.

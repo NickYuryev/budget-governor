@@ -118,8 +118,10 @@ python3 scripts/team.py rotate bob         # lost key: revoke + reissue
 python3 scripts/team.py remove kyle        # left the team: revoke keys
 ```
 
-Changes reach the gateway within `BUDGET_CACHE_TTL_SECONDS`; a revoked key
-stops working within `AUTH_CACHE_TTL_SECONDS`. Removed members keep their
+Cap changes and revoked keys apply to the next request: Postgres notifies
+the gateway on every change. If that notification is ever missed, the
+gateway still re-reads within `BUDGET_CACHE_TTL_SECONDS` (budgets) and
+`AUTH_CACHE_TTL_SECONDS` (keys). Removed members keep their
 spend history.
 
 Grafana (http://localhost:3000) has the charts.

@@ -13,7 +13,7 @@ from fastapi import Depends, Header, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth.keys import key_prefix, verify_key
+from app.auth.keys import key_prefix, verify_key_cached
 from app.db.database import get_session
 from app.db.models import ApiKey
 
@@ -57,7 +57,7 @@ async def get_current_identity(
         select(ApiKey).where(ApiKey.key_prefix == prefix, ApiKey.revoked_at.is_(None))
     )
     for row in result.scalars():
-        if verify_key(raw_key, row.hashed_key):
+        if verify_key_cached(raw_key, row.hashed_key):
             return Identity(
                 tenant_id=row.tenant_id,
                 key_id=row.id,
