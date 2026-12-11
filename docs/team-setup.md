@@ -81,32 +81,18 @@ format and back, so the agent's tool loop sees normal OpenAI responses.
 
 ### OpenCode
 
-In `~/.config/opencode/opencode.json` (or the project's `opencode.json`):
+`team.py add` (and `rotate`) prints a ready `opencode.json` for the member:
+the provider block pointing at the gateway, with exactly the models the
+gateway can serve them (`GET /v1/models`). They save it as
+`~/.config/opencode/opencode.json` (or merge its `provider` block), run
+`export BG_API_KEY=<their key>`, and pick a `budget-governor/...` model.
+Other agents built on OpenAI-compatible clients (the AI SDK, LangChain,
+aider, Continue, ...) are set up the same way: base URL plus key.
 
-```json
-{
-  "$schema": "https://opencode.ai/config.json",
-  "provider": {
-    "budget-governor": {
-      "npm": "@ai-sdk/openai-compatible",
-      "name": "Budget Governor",
-      "options": {
-        "baseURL": "https://your-gateway/v1",
-        "apiKey": "{env:BG_API_KEY}"
-      },
-      "models": {
-        "claude-sonnet-5": { "name": "Claude Sonnet 5" },
-        "gpt-4o-mini": { "name": "GPT-4o mini" }
-      }
-    }
-  }
-}
-```
-
-Then `export BG_API_KEY=<their key>` and pick a `budget-governor/...`
-model in OpenCode. Other agents built on OpenAI-compatible clients (the AI
-SDK, LangChain, aider, Continue, ...) are set up the same way: base URL
-plus key.
+A model the gateway can't serve, because it has no price (so it couldn't
+be capped) or its provider has no key here, gets a `404 model_not_found`
+with the closest available name: `model "openai/gpt-4.1-minii" is not
+available here. Did you mean "openai/gpt-4.1-mini"?`
 
 **Not supported yet:** Codex (it only speaks OpenAI's Responses API,
 `/v1/responses`) and Claude Code (Anthropic's Messages API,

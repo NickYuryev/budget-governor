@@ -54,3 +54,28 @@ func TestOpenRouterCachedTokensAreCharged(t *testing.T) {
 		}
 	}
 }
+
+func TestProviderRouter_AvailableNeedsPriceAndConfiguredUpstream(t *testing.T) {
+	r := ProviderRouter{Families: map[string]bool{"openrouter": true}}
+	for model, want := range map[string]bool{
+		"openai/gpt-4.1-mini":  true,  // priced, OpenRouter configured
+		"openai/gpt-4.1-minii": false, // typo: unpriced, would spend uncapped
+		"openai/gpt-4o-mini":   false, // priced only as OpenAI direct, no OpenAI key
+		"mock-small":           false, // mock not enabled
+	} {
+		if got := r.Available(model); got != want {
+			t.Errorf("Available(%q) = %v, want %v", model, got, want)
+		}
+	}
+	if got := r.closestModel("openai/gpt-4.1-minii"); got != "openai/gpt-4.1-mini" {
+		t.Errorf("closestModel = %q, want openai/gpt-4.1-mini", got)
+	}
+	if got := r.closestModel("totally-different"); got != "" {
+		t.Errorf("closestModel of a far-off name = %q, want none", got)
+	}
+	for _, m := range r.Models() {
+		if !r.Available(m) {
+			t.Errorf("Models() lists unavailable %q", m)
+		}
+	}
+}

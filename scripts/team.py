@@ -21,6 +21,7 @@ BG_ADMIN_KEY (printed by `init`), PLATFORM_BOOTSTRAP_TOKEN (for `init`).
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import sys
 
@@ -69,11 +70,35 @@ def member(name: str) -> dict:
     die(f"no member named {name!r}")
 
 
+def opencode_config(key: str) -> str | None:
+    """opencode.json for this key, listing the models the gateway serves it."""
+    try:
+        status, resp = request("GET", f"{GATEWAY}/v1/models", headers={"Authorization": f"Bearer {key}"})
+    except OSError:  # gateway not reachable: print the plain setup only
+        return None
+    if status != 200:
+        return None
+    models = {m["id"]: {"name": m["id"]} for m in resp["data"] if m["owned_by"] != "mock"}
+    return json.dumps({
+        "$schema": "https://opencode.ai/config.json",
+        "provider": {"budget-governor": {
+            "npm": "@ai-sdk/openai-compatible",
+            "name": "Budget Governor",
+            "options": {"baseURL": f"{GATEWAY}/v1", "apiKey": "{env:BG_API_KEY}"},
+            "models": models,
+        }},
+    }, indent=2)
+
+
 def print_setup(name: str, key: str) -> None:
     print(f"\nSend this to {name} (the key is shown only once):\n")
-    print(f"  export OPENAI_BASE_URL={GATEWAY}/v1")
-    print(f"  export OPENAI_API_KEY={key}")
-    print("\nAny OpenAI-compatible client or agent framework then goes through the gateway.")
+    print(f"  export BG_API_KEY={key}")
+    config = opencode_config(key)
+    if config:
+        print("\nopencode: save this as ~/.config/opencode/opencode.json (or merge its")
+        print("\"provider\" block into the one you have), then pick a budget-governor/... model:\n")
+        print(config)
+    print("\nOther OpenAI-compatible clients: base URL " + GATEWAY + "/v1, API key $BG_API_KEY.")
     print("See docs/team-setup.md for details.")
 
 

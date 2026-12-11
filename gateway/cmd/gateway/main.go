@@ -94,6 +94,12 @@ func main() {
 	go spendWriter.Run(ctx)
 
 	router := proxy.ProviderRouter{
+		Families: map[string]bool{
+			"openai":     cfg.OpenAIAPIKey != "",
+			"anthropic":  cfg.AnthropicAPIKey != "",
+			"openrouter": cfg.OpenRouterAPIKey != "" || cfg.OpenRouterSimulate,
+			"mock":       cfg.Environment != "production", // fake replies: never in production
+		},
 		OpenAI:    provider.NewOpenAIProvider(cfg.OpenAIAPIKey, cfg.OpenAIBaseURL),
 		Anthropic: provider.NewAnthropicProvider(cfg.AnthropicAPIKey, cfg.AnthropicBaseURL),
 		Mock:      provider.NewMockProvider(cfg.MockProviderLatencyMinMs, cfg.MockProviderLatencyMaxMs),

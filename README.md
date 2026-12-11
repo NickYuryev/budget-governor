@@ -214,7 +214,7 @@ gateway translates to Anthropic and back.
 
 | Client | Works? |
 |---|---|
-| OpenCode, Vercel AI SDK, LangChain, aider, Continue, OpenAI SDKs | via `/v1/chat/completions` |
+| OpenCode, Vercel AI SDK, LangChain, aider, Continue, OpenAI SDKs | via `/v1/chat/completions`; `GET /v1/models` lists what each key can use, and `team.py add` prints a ready `opencode.json` |
 | Codex (Responses API, `/v1/responses`) | Not yet |
 | Claude Code (Messages API, `/v1/messages`) | Not yet |
 

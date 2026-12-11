@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -57,6 +58,7 @@ func (h *Handler) now() time.Time {
 // RegisterRoutes attaches the gateway's HTTP surface to r.
 func (h *Handler) RegisterRoutes(r gin.IRouter) {
 	r.POST("/v1/chat/completions", h.authMiddleware(auth.ScopeAgent, auth.ScopeAdmin), h.ChatCompletions)
+	r.GET("/v1/models", h.authMiddleware(auth.ScopeAgent, auth.ScopeAdmin), h.ListModels)
 }
 
 // authMiddleware validates the Authorization header and enforces that
@@ -118,6 +120,16 @@ func (h *Handler) ChatCompletions(c *gin.Context) {
 	req, toolsText, err := parseChatRequest(body)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, ErrorResponse{}.withMessage("invalid request body: "+err.Error(), "invalid_request"))
+		return
+	}
+	// An unpriced model would spend uncapped, and one whose upstream isn't
+	// configured fails with that upstream's confusing auth error: refuse both.
+	if !h.Router.Available(req.Model) {
+		msg := fmt.Sprintf("Budget Governor: model %q is not available here.", req.Model)
+		if s := h.Router.closestModel(req.Model); s != "" {
+			msg += fmt.Sprintf(" Did you mean %q?", s)
+		}
+		c.JSON(http.StatusNotFound, ErrorResponse{}.withMessage(msg+" GET /v1/models lists the models you can use.", "model_not_found"))
 		return
 	}
 
@@ -528,4 +540,19 @@ func writeRawCompletion(c *gin.Context, raw json.RawMessage, costUSD float64, ad
 		c.Header("X-Budget-Advisory", advice)
 	}
 	c.JSON(http.StatusOK, obj)
+}
+
+// ListModels answers GET /v1/models in OpenAI's format with the models
+// this gateway can actually serve (priced, upstream configured).
+func (h *Handler) ListModels(c *gin.Context) {
+	type model struct {
+		ID      string `json:"id"`
+		Object  string `json:"object"`
+		OwnedBy string `json:"owned_by"`
+	}
+	data := []model{}
+	for _, m := range h.Router.Models() {
+		data = append(data, model{ID: m, Object: "model", OwnedBy: provider.Family(m)})
+	}
+	c.JSON(http.StatusOK, gin.H{"object": "list", "data": data})
 }

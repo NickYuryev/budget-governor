@@ -1,6 +1,10 @@
 package provider
 
-import "strings"
+import (
+	"maps"
+	"slices"
+	"strings"
+)
 
 // PricePerMillion holds per-1M-token USD pricing for one model. CachedInput
 // is the price for cache-hit input tokens (0 if the provider doesn't offer
@@ -128,6 +132,13 @@ func IsOpenRouterModel(model string) bool {
 	_, ok := pricingTable[model]
 	return ok && strings.Contains(model, "/")
 }
+
+// Models lists every priced model ID, sorted.
+func Models() []string { return slices.Sorted(maps.Keys(pricingTable)) }
+
+// Family names the upstream that serves model: "openrouter", "openai",
+// "anthropic", "mock" or "unknown".
+func Family(model string) string { return modelFamily(model) }
 
 func modelFamily(model string) string {
 	if IsOpenRouterModel(model) {

@@ -449,3 +449,40 @@ func logsFor(t *testing.T, env *testEnv, fn func([]observability.RequestLog)) {
 	}
 	fn(entries)
 }
+
+func TestChatCompletions_UnknownModel_404WithSuggestion(t *testing.T) {
+	env := setupTestEnv(t, "http://127.0.0.1:1")
+	key := issueKey(t, env.sqlMock, "tenant-typo", "agent")
+	w := doRequest(env.router, http.MethodPost, "/v1/chat/completions", key, ClientChatRequest{
+		Model: "mock-smal", Messages: []ClientMessage{{Role: "user", Content: "hi"}},
+	}, nil)
+	if w.Code != http.StatusNotFound || !strings.Contains(w.Body.String(), `Did you mean \"mock-small\"?`) {
+		t.Fatalf("status = %d, body = %s, want 404 suggesting mock-small", w.Code, w.Body.String())
+	}
+}
+
+func TestListModels(t *testing.T) {
+	env := setupTestEnv(t, "http://127.0.0.1:1")
+	key := issueKey(t, env.sqlMock, "tenant-models", "agent")
+	w := doRequest(env.router, http.MethodGet, "/v1/models", key, nil, nil)
+	var resp struct {
+		Object string `json:"object"`
+		Data   []struct {
+			ID      string `json:"id"`
+			OwnedBy string `json:"owned_by"`
+		} `json:"data"`
+	}
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &resp) != nil || resp.Object != "list" {
+		t.Fatalf("status = %d, body = %s", w.Code, w.Body.String())
+	}
+	found := false
+	for _, m := range resp.Data {
+		found = found || (m.ID == "mock-small" && m.OwnedBy == "mock")
+	}
+	if !found {
+		t.Errorf("mock-small missing from %s", w.Body.String())
+	}
+	if w := doRequest(env.router, http.MethodGet, "/v1/models", "", nil, nil); w.Code != http.StatusUnauthorized {
+		t.Errorf("without a key: status = %d, want 401", w.Code)
+	}
+}
