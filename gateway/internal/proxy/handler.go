@@ -355,7 +355,7 @@ func (h *Handler) doDispatch(c *gin.Context, req provider.Request, refs []budget
 	// Reconcile the pre-flight estimate against actual usage -- refund
 	// (or, rarely, further debit) the bucket, see budget.Enforcer.Reconcile.
 	actualUSD := resp.CostUSD
-	if err := h.Enforcer.Reconcile(c.Request.Context(), refs, estTokens, estUSD, int64(resp.Usage.TokensIn+resp.Usage.TokensOut), actualUSD); err != nil {
+	if err := h.Enforcer.Reconcile(context.WithoutCancel(c.Request.Context()), refs, estTokens, estUSD, int64(resp.Usage.TokensIn+resp.Usage.TokensOut), actualUSD); err != nil {
 		h.Logf.Warn("bucket reconcile failed", "trace_id", req.TraceID, "error", err)
 	}
 
@@ -392,7 +392,7 @@ func (h *Handler) doDispatch(c *gin.Context, req provider.Request, refs []budget
 func (h *Handler) handleProviderError(c *gin.Context, req provider.Request, refs []budget.BucketRef, estTokens int64, estUSD float64, start time.Time, err error) {
 	// The call never reached (or never completed enough to bill against)
 	// the provider successfully: refund the full reservation.
-	if rerr := h.Enforcer.Reconcile(c.Request.Context(), refs, estTokens, estUSD, 0, 0); rerr != nil {
+	if rerr := h.Enforcer.Reconcile(context.WithoutCancel(c.Request.Context()), refs, estTokens, estUSD, 0, 0); rerr != nil {
 		h.Logf.Warn("bucket refund-on-error failed", "trace_id", req.TraceID, "error", rerr)
 	}
 

@@ -1,0 +1,62 @@
+package proxy
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/NickYuryev/budget-governor/gateway/internal/budget"
+	"github.com/NickYuryev/budget-governor/gateway/internal/provider"
+)
+
+// leavingProvider's first call is abandoned by the client mid-flight (it
+// cancels the request context, then fails); later calls answer normally.
+type leavingProvider struct {
+	calls  int
+	cancel context.CancelFunc
+}
+
+func (p *leavingProvider) Name() string { return "openai" }
+func (p *leavingProvider) Complete(ctx context.Context, req provider.Request) (provider.Response, error) {
+	p.calls++
+	if p.calls == 1 {
+		p.cancel()
+		return provider.Response{}, ctx.Err()
+	}
+	return provider.Response{Model: req.Model, Content: "ok", Usage: provider.Usage{TokensIn: 1, TokensOut: 1}}, nil
+}
+func (p *leavingProvider) Stream(ctx context.Context, req provider.Request, w provider.StreamWriter) error {
+	return nil
+}
+
+func TestClientDisconnect_RefundsTheReservation(t *testing.T) {
+	prov := &leavingProvider{}
+	env := setupTestEnvWithOpenAI(t, "", prov)
+	key := issueKey(t, env.sqlMock, "tenant-cancel", "agent")
+	// Room for exactly one call's reservation: unless the first, abandoned
+	// call is refunded, the second one cannot fit.
+	env.configCache.Seed("tenant-cancel", "", "", budget.Limits{TokenLimit: 40})
+	body := ClientChatRequest{Model: "gpt-4o-mini", Messages: []ClientMessage{{Role: "user", Content: "hi"}}, MaxTokens: 20}
+
+	var buf bytes.Buffer
+	json.NewEncoder(&buf).Encode(body)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	prov.cancel = cancel
+	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", &buf).WithContext(ctx)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+key)
+	req.Header.Set("X-Agent-Id", "agent-1")
+	env.router.ServeHTTP(httptest.NewRecorder(), req)
+	if prov.calls != 1 {
+		t.Fatalf("first call never reached the provider (calls=%d)", prov.calls)
+	}
+
+	w := doRequest(env.router, http.MethodPost, "/v1/chat/completions", key, body, map[string]string{"X-Agent-Id": "agent-1"})
+	if w.Code != http.StatusOK {
+		t.Fatalf("second call: status %d, body %s; the abandoned call's reservation was not refunded", w.Code, w.Body.String())
+	}
+}
