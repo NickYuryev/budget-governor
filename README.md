@@ -101,12 +101,33 @@ Then open:
 
 | What | URL | Login |
 |---|---|---|
+| Team budget board | http://localhost:4000 | |
 | Grafana dashboards | http://localhost:3000 | `admin` / `admin` |
 | Alerts | http://localhost:9093 | |
 | Prometheus | http://localhost:9091 | |
 
 Other commands: `make seed` (demo data), `make smoke` (end-to-end check),
 `make bench` (load test), `make logs`, `make down`.
+
+### Watch one person drain a shared account
+
+The team budget board at http://localhost:4000 runs four people's agents
+through the gateway on one OpenRouter account: Priya (code review on
+`gpt-4.1-mini`), Sam (research on `mistral-small-3.2`), Jonas (ticket triage
+on `mistral-nemo`) and Max. Press **Start the day**, then **Max goes
+token-maxxing**: Max starts pasting a whole repo into every prompt.
+
+- **Per-person caps on:** the gateway moves Max's calls down to
+  `mistral-nemo`, then blocks him at his own cap. The other three keep
+  working and the team keeps most of its budget.
+- **Per-person caps off** (team budget only): Max drains the team budget in
+  about a minute and everyone is blocked until tomorrow.
+
+By default it is simulated: the same model IDs and prices, answered by the
+mock provider, so it costs nothing. To run it on real models, put an
+OpenRouter key in `.env` and start with `OPENROUTER_SIMULATE=false make up`.
+Live mode uses budgets of $0.002 per person and $0.008 for the team, and
+stops after `LIVE_MAX_CALLS` (40) real calls. One live run costs about $0.002.
 
 ---
 

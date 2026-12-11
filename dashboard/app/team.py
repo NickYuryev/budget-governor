@@ -48,7 +48,7 @@ MAXX_LOOPS = 2
 # Daily budgets. Simulated mode is priced like the real models, so these
 # are "real" dollars, just never spent. Live mode is scaled down hard.
 SIM_TEAM_USD, SIM_PERSON_USD = 2.00, 0.50
-LIVE_TEAM_USD, LIVE_PERSON_USD = 0.08, 0.02
+LIVE_TEAM_USD, LIVE_PERSON_USD = 0.008, 0.002  # sized so ~40 real calls reach the caps
 UNCAPPED_PERSON_USD = 1000.0  # "no per-person cap": only the team budget applies
 
 
