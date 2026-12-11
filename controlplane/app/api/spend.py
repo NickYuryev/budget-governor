@@ -116,7 +116,8 @@ async def get_spend(
             func.coalesce(func.sum(SpendEvent.cost_usd), 0),
             func.count(SpendEvent.id),
             func.count(case((SpendEvent.decision_reason.like("rerouted_from:%"), 1))),
-            func.count(case((SpendEvent.decision == "rejected", 1))),
+            # Budget refusals only (over_*), not setup errors such as no_budget_configured.
+            func.count(case(((SpendEvent.decision == "rejected") & SpendEvent.decision_reason.like("over_%"), 1))),
         )
         .where(*base_filters)
         .group_by(SpendEvent.agent_id)

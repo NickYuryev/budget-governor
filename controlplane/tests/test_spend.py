@@ -107,6 +107,7 @@ async def test_events_feed_newest_first_with_reroute_and_block_counts(client, te
         ("allowed", ""),
         ("advised_retry", "rerouted_from:mock-large"),
         ("rejected", "over_agent_budget"),
+        ("rejected", "no_budget_configured"),
     ]):
         await _insert_spend_event(
             db_session_factory,
@@ -117,7 +118,7 @@ async def test_events_feed_newest_first_with_reroute_and_block_counts(client, te
     headers = {"Authorization": f"Bearer {admin_key}"}
 
     feed = (await client.get(f"/v1/spend/{tenant['id']}/events?limit=2", headers=headers)).json()
-    assert [e["decision"] for e in feed] == ["rejected", "advised_retry"]
+    assert [e["decision_reason"] for e in feed] == ["no_budget_configured", "over_agent_budget"]
 
     summary = (await client.get(f"/v1/spend/{tenant['id']}?window=1h", headers=headers)).json()
     agent = summary["by_agent"][0]

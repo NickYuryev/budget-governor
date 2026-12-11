@@ -1,6 +1,7 @@
 .PHONY: up down reset build logs migrate seed smoke demo demo-up bench test test-gateway test-controlplane test-advisor test-reconciliation clean
 
-COMPOSE := docker compose -f deploy/docker-compose.yml
+# Load the repo-root .env (API keys, OPENROUTER_SIMULATE) when there is one.
+COMPOSE := docker compose $(if $(wildcard .env),--env-file .env,) -f deploy/docker-compose.yml
 
 up:
 	$(COMPOSE) up -d --build

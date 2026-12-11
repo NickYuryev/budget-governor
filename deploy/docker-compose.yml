@@ -120,6 +120,29 @@ services:
       timeout: 5s
       retries: 12
 
+  dashboard:
+    build:
+      context: ..
+      dockerfile: dashboard/Dockerfile
+    environment:
+      CONTROLPLANE_URL: http://controlplane:8081
+      GATEWAY_URL: http://gateway:8080
+      PLATFORM_BOOTSTRAP_TOKEN: ${PLATFORM_BOOTSTRAP_TOKEN:-dev-only-change-me}
+      OPENROUTER_SIMULATE: ${OPENROUTER_SIMULATE:-true}
+      LIVE_MAX_CALLS: ${LIVE_MAX_CALLS:-40}
+      # How often the gateway re-reads budgets: a new team waits this out.
+      BUDGET_CACHE_TTL_SECONDS: ${BUDGET_CACHE_TTL_SECONDS:-5}
+      DATA_DIR: /data
+    volumes:
+      - dashboarddata:/data
+    ports:
+      - "4000:3000"
+    depends_on:
+      gateway:
+        condition: service_healthy
+      controlplane:
+        condition: service_healthy
+
   reconciliation:
     build:
       context: ..
@@ -206,6 +229,7 @@ services:
       - prometheus
 
 volumes:
+  dashboarddata:
   pgdata:
   redisdata:
   promdata:
