@@ -40,7 +40,7 @@ checked before it is sent:
 |---|---|
 | **Per-person keys** | Bob's key always spends Bob's budget. He can't use Sarah's, and he never sees the real key. |
 | **Hard caps** | Over budget means a `429`. Only that person stops. Everyone else keeps working. |
-| **Fair refill** | A $25/day cap refills evenly over 24h, so nobody is locked out until midnight. |
+| **Caps mean caps** | A $25/day cap is at most $25 per day. Lower it mid-day and it counts what was already spent. Event totals that never reset work too. |
 | **Soft landing** | Running low? The gateway can switch the call to a cheaper model before blocking it. |
 | **Real agent support** | Tools, tool calls, images and streaming all work, for both GPT and Claude models. |
 | **Slack alerts** | "kyle has used 80% of their daily cap", while it is happening, not after. |

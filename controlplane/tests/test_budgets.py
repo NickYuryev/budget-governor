@@ -116,3 +116,21 @@ async def test_agent_and_task_scoped_budgets(client, tenant_with_admin_key):
 
     listed = (await client.get(f"/v1/budgets/{tenant['id']}", headers=headers)).json()
     assert len(listed) == 3
+
+
+@pytest.mark.asyncio
+async def test_upsert_rejects_negative_period_or_refill(client, tenant_with_admin_key):
+    tenant, admin_key = tenant_with_admin_key
+    headers = {"Authorization": f"Bearer {admin_key}"}
+    for body in ({"dollar_limit": 5.0, "period_seconds": -1}, {"dollar_limit": 5.0, "refill_rate_per_min": -0.1}):
+        resp = await client.post(f"/v1/budgets/{tenant['id']}", json=body, headers=headers)
+        assert resp.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_upsert_accepts_a_total_that_never_resets(client, tenant_with_admin_key):
+    tenant, admin_key = tenant_with_admin_key
+    headers = {"Authorization": f"Bearer {admin_key}"}
+    resp = await client.post(f"/v1/budgets/{tenant['id']}", json={"dollar_limit": 200.0, "period_seconds": 0}, headers=headers)
+    assert resp.status_code == 200
+    assert resp.json()["period_seconds"] == 0

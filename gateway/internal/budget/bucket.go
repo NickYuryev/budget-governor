@@ -65,6 +65,9 @@ type Limits struct {
 	DollarLimit        float64
 	RefillTokensPerSec float64
 	RefillUSDPerSec    float64
+	// WindowSeconds resets spend at each window boundary when there is no
+	// refill; 0 with no refill means a total that never resets.
+	WindowSeconds int64
 }
 
 // BucketRef pairs a Redis key with its scope and configured limits, in
@@ -134,11 +137,11 @@ func (e *Enforcer) CheckAndDecrement(ctx context.Context, refs []BucketRef, requ
 	}
 
 	keys := make([]string, len(refs))
-	argv := make([]interface{}, 0, 3+4*len(refs))
+	argv := make([]interface{}, 0, 3+5*len(refs))
 	argv = append(argv, requestedTokens, requestedUSD, e.stateTTL)
 	for i, r := range refs {
 		keys[i] = r.Key
-		argv = append(argv, r.Limits.TokenLimit, r.Limits.DollarLimit, r.Limits.RefillTokensPerSec, r.Limits.RefillUSDPerSec)
+		argv = append(argv, r.Limits.TokenLimit, r.Limits.DollarLimit, r.Limits.RefillTokensPerSec, r.Limits.RefillUSDPerSec, r.Limits.WindowSeconds)
 	}
 
 	res, err := e.eval(ctx, keys, argv)
@@ -216,26 +219,24 @@ func toFloat64(v interface{}) float64 {
 }
 
 // Reconcile adjusts a bucket after the true token/dollar usage of a
-// completed call is known, refunding the difference between the
-// pre-flight estimate (already decremented by CheckAndDecrement) and
-// actual usage. A negative delta (actual < estimate) increases the
-// remaining balance; a positive delta (actual > estimate, e.g. the
-// tokenizer under-estimated) decreases it further, potentially past
-// zero -- which is fine: it simply makes the next request more likely to
-// be throttled, rather than silently under-billing this one.
+// completed call is known, replacing the pre-flight estimate (already
+// recorded by CheckAndDecrement) with actual usage. Actual above the
+// estimate (e.g. the tokenizer under-estimated) can push spend past the
+// limit -- which is fine: it blocks the next request rather than silently
+// under-billing this one.
 func (e *Enforcer) Reconcile(ctx context.Context, refs []BucketRef, estimatedTokens int64, estimatedUSD float64, actualTokens int64, actualUSD float64) error {
-	deltaTokens := float64(estimatedTokens - actualTokens)
-	deltaUSD := estimatedUSD - actualUSD
+	deltaTokens := float64(actualTokens - estimatedTokens)
+	deltaUSD := actualUSD - estimatedUSD
 	if deltaTokens == 0 && deltaUSD == 0 {
 		return nil
 	}
 	pipe := e.rdb.Pipeline()
 	for _, r := range refs {
 		if r.Limits.TokenLimit > 0 && deltaTokens != 0 {
-			pipe.HIncrByFloat(ctx, r.Key, "tokens_remaining", deltaTokens)
+			pipe.HIncrByFloat(ctx, r.Key, "tokens_spent", deltaTokens)
 		}
 		if r.Limits.DollarLimit > 0 && deltaUSD != 0 {
-			pipe.HIncrByFloat(ctx, r.Key, "usd_remaining", deltaUSD)
+			pipe.HIncrByFloat(ctx, r.Key, "usd_spent", deltaUSD)
 		}
 	}
 	_, err := pipe.Exec(ctx)

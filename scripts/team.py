@@ -48,14 +48,12 @@ def tenant_id() -> str:
 def set_daily_cap(dollars: float, agent_id: str | None = None) -> None:
     if dollars < 0:
         die("--daily must be >= 0")
-    # Token bucket: ceiling = one day's allowance, refilled evenly over 24h,
-    # so a member who burns it all at 9am gets it back gradually, not at midnight.
-    # shortcut: refill_rate_per_min is NUMERIC(14,4), so caps under ~$1/day refill
-    # noticeably off; widen the column if tiny caps matter.
+    # A hard cap on spend per UTC day: no refill, a one-day window.
     status, resp = call("POST", f"/v1/budgets/{tenant_id()}", {
         "agent_id": agent_id,
         "dollar_limit": dollars,
-        "refill_rate_per_min": dollars / 1440,
+        "refill_rate_per_min": 0,
+        "period_seconds": 86400,
     })
     if status != 200:
         die(f"setting cap failed: {status} {resp}")

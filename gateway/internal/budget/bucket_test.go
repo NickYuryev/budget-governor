@@ -281,3 +281,88 @@ func TestCheckAndDecrement_FractionalDollarsSurvive(t *testing.T) {
 		t.Errorf("rejected: remaining usd = %v, want 0.75", d.RemainingUSD)
 	}
 }
+
+func dollarRefs(limit float64, refillPerSec float64, window int64) []BucketRef {
+	return []BucketRef{{Scope: ScopeAgent, Key: Key("acme", "bob", "-", ScopeAgent),
+		Limits: Limits{DollarLimit: limit, RefillUSDPerSec: refillPerSec, WindowSeconds: window}}}
+}
+
+// The cap is on spend: lowering it below what was already spent must block
+// at once, and raising it must free exactly the difference.
+func TestCheckAndDecrement_LoweredCapCountsSpendAlreadyMade(t *testing.T) {
+	e, _ := newTestEnforcer(t)
+	ctx := context.Background()
+	if d, err := e.CheckAndDecrement(ctx, dollarRefs(0.50, 0, 0), 0, 0.03); err != nil || !d.Allowed {
+		t.Fatalf("spend under the original cap: %+v err=%v", d, err)
+	}
+	d, err := e.CheckAndDecrement(ctx, dollarRefs(0.01, 0, 0), 0, 0.0005)
+	if err != nil || d.Allowed {
+		t.Fatalf("cap lowered to $0.01 after $0.03 spent must block: %+v err=%v", d, err)
+	}
+	if d.RemainingTokens != 0 {
+		t.Errorf("remaining tokens = %v, want 0 for an unenforced token limit", d.RemainingTokens)
+	}
+	if d.RemainingUSD > -0.0199 || d.RemainingUSD < -0.0201 {
+		t.Errorf("remaining = %v, want -0.02 (0.01 cap - 0.03 spent)", d.RemainingUSD)
+	}
+	if d, _ := e.CheckAndDecrement(ctx, dollarRefs(0.05, 0, 0), 0, 0.02); !d.Allowed {
+		t.Fatalf("cap raised to $0.05 must allow $0.02 more: %+v", d)
+	}
+	if d, _ := e.CheckAndDecrement(ctx, dollarRefs(0.05, 0, 0), 0, 0.001); d.Allowed {
+		t.Fatalf("$0.05 cap fully spent must block: %+v", d)
+	}
+}
+
+// No refill and a window: spend resets at the window boundary, not before.
+func TestCheckAndDecrement_FixedWindowResets(t *testing.T) {
+	e, mr := newTestEnforcer(t)
+	ctx := context.Background()
+	day := time.Date(2026, 12, 11, 9, 0, 0, 0, time.UTC)
+	mr.SetTime(day)
+	refs := dollarRefs(1.00, 0, 86400)
+	if d, _ := e.CheckAndDecrement(ctx, refs, 0, 1.00); !d.Allowed {
+		t.Fatalf("first spend: %+v", d)
+	}
+	mr.SetTime(day.Add(14 * time.Hour)) // 23:00, same UTC day
+	if d, _ := e.CheckAndDecrement(ctx, refs, 0, 0.01); d.Allowed {
+		t.Fatalf("same day must still be blocked: %+v", d)
+	}
+	mr.SetTime(day.Add(15*time.Hour + time.Minute)) // 00:01 next UTC day
+	if d, _ := e.CheckAndDecrement(ctx, refs, 0, 1.00); !d.Allowed {
+		t.Fatalf("new day must reset spend: %+v", d)
+	}
+}
+
+// No refill and no window: an event total that never resets.
+func TestCheckAndDecrement_TotalNeverResets(t *testing.T) {
+	e, mr := newTestEnforcer(t)
+	ctx := context.Background()
+	t0 := time.Now()
+	mr.SetTime(t0)
+	refs := dollarRefs(2.00, 0, 0)
+	if d, _ := e.CheckAndDecrement(ctx, refs, 0, 2.00); !d.Allowed {
+		t.Fatalf("first spend: %+v", d)
+	}
+	mr.SetTime(t0.Add(30 * 24 * time.Hour))
+	if d, _ := e.CheckAndDecrement(ctx, refs, 0, 0.01); d.Allowed {
+		t.Fatalf("a total must not reset: %+v", d)
+	}
+}
+
+// Buckets written by the old remaining-balance script keep their spend.
+func TestCheckAndDecrement_MigratesRemainingBalanceState(t *testing.T) {
+	e, mr := newTestEnforcer(t)
+	ctx := context.Background()
+	refs := dollarRefs(1.00, 0, 86400)
+	mr.HSet(refs[0].Key, "usd_remaining", "0.25", "tokens_remaining", "0", "last_refill_ts", "1")
+	if d, _ := e.CheckAndDecrement(ctx, refs, 0, 0.30); d.Allowed {
+		t.Fatalf("only $0.25 was left before the upgrade: %+v", d)
+	}
+	d, _ := e.CheckAndDecrement(ctx, refs, 0, 0.25)
+	if !d.Allowed || d.RemainingUSD > 1e-9 || d.RemainingUSD < -1e-9 {
+		t.Fatalf("$0.25 must fit exactly: %+v", d)
+	}
+	if mr.HGet(refs[0].Key, "usd_remaining") != "" {
+		t.Error("old field must be removed after the first write")
+	}
+}

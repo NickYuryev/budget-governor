@@ -48,9 +48,9 @@ python3 scripts/team.py add kyle  --daily 25
 
 Each `add` prints that member's key and setup lines. The key is shown once.
 
-Caps are a bucket that refills evenly over 24 hours: someone who burns
-their whole $25 by 9am gets about $1 back each hour, rather than nothing
-until midnight. When a member is close to their cap, the gateway may switch
+A cap is a hard limit on spend per day (UTC): a member with $25 can't spend
+more than $25 between two midnights, and changing a cap counts what they
+have already spent that day. When a member is close to their cap, the gateway may switch
 a call to a cheaper model (the response carries `budget_advisory`) before
 it starts returning 429.
 
@@ -139,5 +139,3 @@ http://localhost:9093.
 * On the AWS deploy, spend is written to DynamoDB, while `team.py list`, the
   control plane's spend API and the Slack alert read Postgres. Until that
   is reconciled, those show $0 on AWS (caps are still enforced).
-* Caps below about $1/day refill imprecisely (the refill rate is stored with
-  4 decimal places).

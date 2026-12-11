@@ -77,10 +77,15 @@ A request is checked against up to three nested buckets, most specific first:
 3. **tenant** bucket (the tenant-wide ceiling)
 
 Each bucket is a Redis hash keyed `budget:{tenant_id}:{agent_id|-}:{task_id|-}`
-holding `tokens_remaining`, `usd_remaining`, `last_refill_ts`. Refill is
-computed lazily inside the Lua script (no background refill workers, no
-clock-drift issues): `tokens_remaining = min(limit, tokens_remaining +
-elapsed_seconds * refill_rate_per_sec)`.
+holding what has been spent: `tokens_spent`, `usd_spent`, `last_ts`,
+`window_start`. A call is allowed when `spent + estimate <= limit`, so a
+limit change applies to spend already made. Each budget row picks a mode:
+with `refill_rate_per_min > 0` spend decays at that rate (a rolling bucket,
+`spent = max(0, spent - elapsed_seconds * refill_rate_per_sec)`); with no
+refill, spend resets at each `period_seconds` boundary (epoch-aligned, so
+86400 is a UTC day), and `period_seconds = 0` is a total that never resets.
+All of it is computed lazily inside the Lua script from Redis server time
+(no background workers, no clock-drift issues).
 
 A single Lua script (`checkAndDecrement.lua`) evaluates all applicable
 buckets in one atomic round trip, so a request either passes all three

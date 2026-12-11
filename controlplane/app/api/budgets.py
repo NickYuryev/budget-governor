@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -33,8 +33,9 @@ class UpsertBudgetRequest(BaseModel):
     task_id: str | None = None
     token_limit: int | None = None
     dollar_limit: float | None = None
-    refill_rate_per_min: float = 0
-    period_seconds: int = 86400
+    refill_rate_per_min: float = Field(default=0, ge=0)
+    # With no refill: spend resets every period_seconds; 0 means it never resets.
+    period_seconds: int = Field(default=86400, ge=0)
 
 
 def _require_own_tenant(identity: Identity, tenant_id: str) -> None:

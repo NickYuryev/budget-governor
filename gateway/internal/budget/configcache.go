@@ -18,6 +18,7 @@ type row struct {
 	TokenLimit      sql.NullInt64
 	DollarLimit     sql.NullFloat64
 	RefillPerMinute sql.NullFloat64 // refill rate, same unit as TokenLimit/DollarLimit as applicable
+	PeriodSeconds   int64           // spend window when there is no refill; 0 = never resets
 }
 
 // configKey identifies one row's scope for map lookup.
@@ -55,7 +56,7 @@ func NewConfigCache(db *sql.DB, ttl time.Duration, logger *slog.Logger) *ConfigC
 // background.
 func (c *ConfigCache) Refresh(ctx context.Context) error {
 	rows, err := c.db.QueryContext(ctx, `
-		SELECT tenant_id, agent_id, task_id, token_limit, dollar_limit, refill_rate_per_min
+		SELECT tenant_id, agent_id, task_id, token_limit, dollar_limit, refill_rate_per_min, period_seconds
 		FROM budgets
 	`)
 	if err != nil {
@@ -66,7 +67,7 @@ func (c *ConfigCache) Refresh(ctx context.Context) error {
 	next := make(map[configKey]Limits)
 	for rows.Next() {
 		var r row
-		if err := rows.Scan(&r.TenantID, &r.AgentID, &r.TaskID, &r.TokenLimit, &r.DollarLimit, &r.RefillPerMinute); err != nil {
+		if err := rows.Scan(&r.TenantID, &r.AgentID, &r.TaskID, &r.TokenLimit, &r.DollarLimit, &r.RefillPerMinute, &r.PeriodSeconds); err != nil {
 			return err
 		}
 		key := configKey{TenantID: r.TenantID}
@@ -159,7 +160,7 @@ func limitsFromRow(r row) Limits {
 	if r.RefillPerMinute.Valid {
 		refillPerSec = r.RefillPerMinute.Float64 / 60.0
 	}
-	limits := Limits{}
+	limits := Limits{WindowSeconds: r.PeriodSeconds}
 	if r.TokenLimit.Valid {
 		limits.TokenLimit = r.TokenLimit.Int64
 		limits.RefillTokensPerSec = refillPerSec
