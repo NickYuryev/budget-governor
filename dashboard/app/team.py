@@ -29,7 +29,7 @@ class Member:
 
 
 MEMBERS = [
-    Member("priya", "Priya", "Tech lead · code-review agent", PREMIUM, (2500, 4000), 700, (4, 7),
+    Member("priya", "Priya", "Tech lead, code-review agent", PREMIUM, (2500, 4000), 700, (4, 7),
            "Review this function for bugs in two sentences: def avg(xs): return sum(xs)/len(xs)"),
     Member("sam", "Sam", "Research agent", STANDARD, (1200, 2000), 500, (3, 5),
            "In two sentences, what is a token bucket rate limiter?"),

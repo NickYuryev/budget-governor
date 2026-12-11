@@ -1,1 +1,102 @@
-<!doctype html><title>placeholder</title>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Budget Governor: the team budget board</title>
+  <meta name="description" content="Watch a team’s AI agents spend one shared account, and the gateway keep one person from draining it.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Chivo+Mono:wght@400;500;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <header class="bar">
+    <div class="wrap bar__inner">
+      <a class="wordmark" href="/" aria-label="Budget Governor, home">Budget Governor</a>
+      <p class="mode" id="mode">Simulated, no spend</p>
+      <div class="controls">
+        <div class="choice" role="group" aria-label="Per-person caps">
+          <span class="choice__label" id="caps-label">Per-person caps</span>
+          <button type="button" class="choice__cell" data-caps="true" aria-pressed="true">On</button>
+          <button type="button" class="choice__cell" data-caps="false" aria-pressed="false">Off</button>
+        </div>
+        <button type="button" class="btn btn--primary" id="start">Start the day</button>
+        <button type="button" class="btn" id="maxx" aria-pressed="false" disabled>Max goes token-maxxing</button>
+        <button type="button" class="btn btn--quiet" id="stop" disabled>Stop</button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <noscript><div class="wrap notice">This board updates live and needs JavaScript.</div></noscript>
+
+    <section class="band band--ink" aria-labelledby="team-head">
+      <div class="wrap">
+        <div class="team-head">
+          <h1 id="team-head">One account, four people</h1>
+          <p class="team-figure"><span class="figure" id="team-spent">$0.00</span> <span class="team-of" id="team-of">of the team’s daily budget</span></p>
+        </div>
+        <div class="meter" id="meter" role="img" aria-label="Team budget used">
+          <span class="meter__part meter__part--others" id="meter-others"></span>
+          <span class="meter__part meter__part--max" id="meter-max"></span>
+        </div>
+        <dl class="legend">
+          <div><dt>Max</dt><dd id="leg-max">$0.00</dd></div>
+          <div><dt>Priya, Sam and Jonas</dt><dd id="leg-others">$0.00</dd></div>
+          <div><dt>Left for the team</dt><dd id="leg-left">$0.00</dd></div>
+        </dl>
+        <p class="verdict" id="verdict" aria-live="polite">Start the day to run each person’s agent through the gateway.</p>
+      </div>
+    </section>
+
+    <section class="wrap block" aria-labelledby="people-head">
+      <div class="block__head">
+        <h2 id="people-head">Who is spending</h2>
+        <p class="block__note" id="clock"></p>
+      </div>
+      <div class="table-wrap">
+        <table class="board">
+          <thead>
+            <tr><th scope="col">Person</th><th scope="col">Asks for</th><th scope="col">Spent of their cap</th><th scope="col" class="num">Spent</th><th scope="col" class="num">Rerouted</th><th scope="col" class="num">Blocked</th><th scope="col">Now</th></tr>
+          </thead>
+          <tbody id="people">
+            <tr class="empty"><td colspan="7">No one is working yet. Start the day to set up the team and its budgets.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="maxline" id="maxline" hidden></p>
+    </section>
+
+    <section class="wrap block" aria-labelledby="feed-head">
+      <div class="block__head">
+        <h2 id="feed-head">Every call, newest first</h2>
+      </div>
+      <div class="table-wrap">
+        <table class="feed">
+          <thead>
+            <tr><th scope="col">Time</th><th scope="col">Who</th><th scope="col">Asked for</th><th scope="col">Got</th><th scope="col" class="num">Tokens</th><th scope="col" class="num">Cost</th><th scope="col">Gateway</th></tr>
+          </thead>
+          <tbody id="feed">
+            <tr class="empty"><td colspan="7">Calls appear here as the agents make them.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="wrap block block--last" aria-labelledby="ladder-head">
+      <div class="block__head">
+        <h2 id="ladder-head">The model ladder</h2>
+        <p class="block__note">When a call won’t fit someone’s budget, the gateway moves it down a rung before it refuses.</p>
+      </div>
+      <table class="ladder">
+        <thead><tr><th scope="col">Rung</th><th scope="col">Model on OpenRouter</th><th scope="col" class="num">Input per 1M tokens</th><th scope="col" class="num">Output per 1M tokens</th></tr></thead>
+        <tbody id="ladder"></tbody>
+      </table>
+    </section>
+  </main>
+
+  <div class="toast" id="toast" role="alert" hidden></div>
+  <script src="/static/app.js" defer></script>
+</body>
+</html>
