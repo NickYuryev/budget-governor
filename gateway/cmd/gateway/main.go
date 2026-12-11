@@ -98,7 +98,7 @@ func main() {
 			"openai":     cfg.OpenAIAPIKey != "",
 			"anthropic":  cfg.AnthropicAPIKey != "",
 			"openrouter": cfg.OpenRouterAPIKey != "" || cfg.OpenRouterSimulate,
-			"mock":       cfg.Environment != "production", // fake replies: never in production
+			"mock":       cfg.MockModels,
 		},
 		OpenAI:    provider.NewOpenAIProvider(cfg.OpenAIAPIKey, cfg.OpenAIBaseURL),
 		Anthropic: provider.NewAnthropicProvider(cfg.AnthropicAPIKey, cfg.AnthropicBaseURL),

@@ -61,6 +61,9 @@ type Config struct {
 	// opencode it answered with code instead of editing files (0 of 2 runs),
 	// while mistral-small-3.2 fixed the file in 2 of 2.
 	RerouteToolModels []string
+	// MockModels serves the mock-* models (fake replies at real prices),
+	// for local runs and load tests; off by default in production.
+	MockModels bool
 
 	// SpendBackend selects the SpendWriter's sink: "postgres" (default,
 	// used by docker-compose and tests), "dynamo" (AWS deploy), or "both"
@@ -113,6 +116,10 @@ func Load() (*Config, error) {
 	}
 	if cfg.MockProviderLatencyMinMs > cfg.MockProviderLatencyMaxMs {
 		return nil, fmt.Errorf("config: MOCK_PROVIDER_LATENCY_MIN_MS (%d) > MOCK_PROVIDER_LATENCY_MAX_MS (%d)", cfg.MockProviderLatencyMinMs, cfg.MockProviderLatencyMaxMs)
+	}
+	cfg.MockModels = cfg.Environment != "production"
+	if v := os.Getenv("MOCK_MODELS"); v != "" {
+		cfg.MockModels = v == "true"
 	}
 	return cfg, nil
 }

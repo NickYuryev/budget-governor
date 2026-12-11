@@ -31,6 +31,8 @@ locals {
   ]
   gateway_env = concat(local.common_env, [
     { name = "SPEND_BACKEND", value = "dynamo" },
+    # This stack is a load-test rig: k6 calls the mock-* models.
+    { name = "MOCK_MODELS", value = "true" },
     { name = "SPEND_DYNAMO_TABLE", value = aws_dynamodb_table.spend_events.name },
     { name = "ADVISOR_URL", value = "http://advisor.${var.name_prefix}.internal:8082" },
   ])
