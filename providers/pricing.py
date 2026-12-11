@@ -54,9 +54,9 @@ PRICING_TABLE: dict[str, PricePerMillion] = {
     "claude-sonnet-5": PricePerMillion(2.00, 0.20, 10.00),
     "claude-haiku-4-5": PricePerMillion(1.00, 0.10, 5.00),
     # OpenRouter, full vendor/model IDs (checked 2026-12-10; mirrors gateway pricing.go)
-    "openai/gpt-4.1-mini": PricePerMillion(0.40, 0.0, 1.60),
-    "mistralai/mistral-small-3.2-24b-instruct": PricePerMillion(0.075, 0.0, 0.20),
-    "mistralai/mistral-nemo": PricePerMillion(0.029, 0.0, 0.03),
+    "openai/gpt-4.1-mini": PricePerMillion(0.40, 0.10, 1.60),
+    "mistralai/mistral-small-3.2-24b-instruct": PricePerMillion(0.075, 0.075, 0.20),
+    "mistralai/mistral-nemo": PricePerMillion(0.029, 0.029, 0.03),
     # Mock provider
     "mock-large": PricePerMillion(5.00, 0.50, 25.00),
     "mock-medium": PricePerMillion(1.00, 0.10, 5.00),

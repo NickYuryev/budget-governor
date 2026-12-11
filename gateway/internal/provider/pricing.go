@@ -51,10 +51,12 @@ var pricingTable = map[string]PricePerMillion{
 
 	// OpenRouter (https://openrouter.ai/api/v1/models, checked 2026-12-10).
 	// Keyed by the full vendor/model ID OpenRouter expects. A cheap ladder
-	// of non-reasoning models, so token counts stay predictable.
-	"openai/gpt-4.1-mini":                      {Input: 0.40, Output: 1.60},
-	"mistralai/mistral-small-3.2-24b-instruct": {Input: 0.075, Output: 0.20},
-	"mistralai/mistral-nemo":                   {Input: 0.029, Output: 0.03},
+	// of non-reasoning models, so token counts stay predictable. OpenRouter
+	// reports cached prompt tokens; where it lists no cache-read price they
+	// bill at the full input rate, so CachedInput must never default to 0.
+	"openai/gpt-4.1-mini":                      {Input: 0.40, CachedInput: 0.10, Output: 1.60},
+	"mistralai/mistral-small-3.2-24b-instruct": {Input: 0.075, CachedInput: 0.075, Output: 0.20},
+	"mistralai/mistral-nemo":                   {Input: 0.029, CachedInput: 0.029, Output: 0.03},
 
 	// Mock provider models, priced to mirror a cheap/mid/expensive spread
 	// so the demo's "switch to a cheaper model" advisor suggestion has a

@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"math"
 	"testing"
 
 	"github.com/NickYuryev/budget-governor/gateway/internal/provider"
@@ -32,6 +33,24 @@ func TestCheaperAlternatives_StayOnOpenRouter(t *testing.T) {
 	for _, a := range alts {
 		if !provider.IsOpenRouterModel(a) {
 			t.Fatalf("alternative %q left the OpenRouter family", a)
+		}
+	}
+}
+
+// Cached prompt tokens on OpenRouter are never free: gpt-4.1-mini bills them
+// at its cache-read rate, models with no cache price at the full input rate.
+func TestOpenRouterCachedTokensAreCharged(t *testing.T) {
+	cases := []struct {
+		model string
+		want  float64
+	}{
+		{"openai/gpt-4.1-mini", 1_000_000 * 0.10 / 1_000_000},
+		{"mistralai/mistral-nemo", 1_000_000 * 0.029 / 1_000_000},
+		{"mistralai/mistral-small-3.2-24b-instruct", 1_000_000 * 0.075 / 1_000_000},
+	}
+	for _, c := range cases {
+		if got := provider.CostUSD(c.model, 1_000_000, 1_000_000, 0); math.Abs(got-c.want) > 1e-9 {
+			t.Errorf("%s: 1M cached tokens cost %v, want %v", c.model, got, c.want)
 		}
 	}
 }
