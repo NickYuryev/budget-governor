@@ -4,16 +4,14 @@ name: aws-deploy
 # manually. No `terraform apply` -- infra changes stay opt-in to avoid
 # surprise bills while the stack is in the 29-day demo window.
 
+# Manual only while the AWS stack is torn down (2026-12-10): with nothing to
+# deploy to, every push to main failed this job. Restore the push trigger
+# after `terraform apply` brings the stack back.
 on:
-  push:
-    branches: [main]
-    paths:
-      - "gateway/**"
-      - "controlplane/**"
-      - "advisor/**"
-      - "providers/**"
-      - ".github/workflows/aws-deploy.yml"
   workflow_dispatch:
+  # push:
+  #   branches: [main]
+  #   paths: ["gateway/**", "controlplane/**", "advisor/**", "providers/**", ".github/workflows/aws-deploy.yml"]
 
 permissions:
   id-token: write
