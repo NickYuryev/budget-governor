@@ -61,6 +61,9 @@ type Config struct {
 	// opencode it answered with code instead of editing files (0 of 2 runs),
 	// while mistral-small-3.2 fixed the file in 2 of 2.
 	RerouteToolModels []string
+	// OpenRouterModels: globs of OpenRouter model IDs teams may use, priced
+	// from OpenRouter's live model list ("*" = every priced model).
+	OpenRouterModels []string
 	// MockModels serves the mock-* models (fake replies at real prices),
 	// for local runs and load tests; off by default in production.
 	MockModels bool
@@ -100,6 +103,7 @@ func Load() (*Config, error) {
 		OpenRouterAPIKey:         getEnv("OPENROUTER_API_KEY", ""),
 		OpenRouterBaseURL:        getEnv("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1"),
 		OpenRouterSimulate:       getEnv("OPENROUTER_SIMULATE", "true") != "false",
+		OpenRouterModels:         strings.FieldsFunc(getEnv("OPENROUTER_MODELS", "*"), func(r rune) bool { return r == ',' || r == ' ' }),
 		RerouteToolModels:        strings.FieldsFunc(getEnv("REROUTE_TOOL_MODELS", "mistralai/mistral-small-3.2-24b-instruct"), func(r rune) bool { return r == ',' || r == ' ' }),
 		SpendBackend:             getEnv("SPEND_BACKEND", "postgres"),
 		SpendDynamoTable:         getEnv("SPEND_DYNAMO_TABLE", ""),

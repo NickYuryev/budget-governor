@@ -76,6 +76,9 @@ var pricingTable = map[string]PricePerMillion{
 // exempt and falls back to pure token accounting, which still enforces a
 // ceiling.
 func Price(model string) (PricePerMillion, bool) {
+	if p, ok := syncedPrice(model); ok { // live OpenRouter price beats the table
+		return p, true
+	}
 	if p, ok := pricingTable[model]; ok {
 		return p, true
 	}
@@ -129,12 +132,21 @@ func CheaperAlternatives(model string) []string {
 // IsOpenRouterModel reports whether model is one of the OpenRouter
 // vendor/model IDs in the pricing table.
 func IsOpenRouterModel(model string) bool {
+	if _, ok := syncedPrice(model); ok {
+		return true
+	}
 	_, ok := pricingTable[model]
 	return ok && strings.Contains(model, "/")
 }
 
-// Models lists every priced model ID, sorted.
-func Models() []string { return slices.Sorted(maps.Keys(pricingTable)) }
+// Models lists every priced model ID (table plus synced OpenRouter), sorted.
+func Models() []string {
+	all := maps.Clone(pricingTable)
+	if m := openRouterPrices.Load(); m != nil {
+		maps.Copy(all, *m)
+	}
+	return slices.Sorted(maps.Keys(all))
+}
 
 // Family names the upstream that serves model: "openrouter", "openai",
 // "anthropic", "mock" or "unknown".

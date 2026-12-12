@@ -110,6 +110,10 @@ func main() {
 		SimulateOpenRouter: cfg.OpenRouterSimulate,
 	}
 
+	if router.Families["openrouter"] {
+		go syncOpenRouterCatalog(ctx, cfg, logger)
+	}
+
 	policyConfig := policy.DefaultConfig()
 	policyConfig.ToolModels = cfg.RerouteToolModels
 	handler := &proxy.Handler{
@@ -229,6 +233,26 @@ func waitForRedis(ctx context.Context, rdb *redis.Client, logger *slog.Logger) {
 		case <-ctx.Done():
 			return
 		case <-time.After(2 * time.Second):
+		}
+	}
+}
+
+// syncOpenRouterCatalog prices OpenRouter's models from its live list, then
+// refreshes hourly. Until the first sync succeeds only the built-in
+// OpenRouter models are usable.
+func syncOpenRouterCatalog(ctx context.Context, cfg *config.Config, logger *slog.Logger) {
+	client := &http.Client{Timeout: 15 * time.Second}
+	for {
+		n, err := provider.SyncOpenRouterCatalog(ctx, client, cfg.OpenRouterBaseURL, cfg.OpenRouterModels)
+		if err != nil {
+			logger.Warn("openrouter model sync failed; keeping previous prices", "error", err)
+		} else {
+			logger.Info("openrouter models synced", "models", n)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(time.Hour):
 		}
 	}
 }

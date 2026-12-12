@@ -147,7 +147,10 @@ func (h *Handler) streamDispatch(c *gin.Context, req provider.Request, refs []bu
 		h.Logf.Error("stream error after headers sent", "trace_id", req.TraceID, "error", err)
 	}
 
-	actualUSD := provider.CostUSD(req.Model, writer.finalUsage.TokensIn, 0, writer.finalUsage.TokensOut)
+	actualUSD := writer.finalUsage.CostUSD
+	if actualUSD == 0 {
+		actualUSD = provider.CostUSD(req.Model, writer.finalUsage.TokensIn, 0, writer.finalUsage.TokensOut)
+	}
 	if rerr := h.Enforcer.Reconcile(context.WithoutCancel(c.Request.Context()), refs, estTokens, estUSD, int64(writer.finalUsage.TokensIn+writer.finalUsage.TokensOut), actualUSD); rerr != nil {
 		h.Logf.Warn("bucket reconcile failed (stream)", "trace_id", req.TraceID, "error", rerr)
 	}

@@ -49,6 +49,9 @@ type Request struct {
 type Usage struct {
 	TokensIn  int `json:"tokens_in"`
 	TokensOut int `json:"tokens_out"`
+	// CostUSD is the cost the upstream reported or that was priced from
+	// its usage (cached tokens included); 0 when not known.
+	CostUSD float64 `json:"-"`
 }
 
 // Response is the gateway's normalized representation of a completed

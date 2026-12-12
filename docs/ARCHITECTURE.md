@@ -38,7 +38,7 @@ sequenceDiagram
         R-->>G: OK, remaining_tokens, remaining_usd
         G->>P: Forward request (streamed or buffered)
         P-->>G: Response (tokens_out, content)
-        G->>G: Compute actual cost_usd from usage + pricing table
+        G->>G: Actual cost_usd: OpenRouter usage.cost, else usage x price
         G->>R: Reconcile bucket with actual usage (refund estimate delta)
         G-->>C: Response (streamed or buffered)
         G-->>PG: Async batched write: spend_event

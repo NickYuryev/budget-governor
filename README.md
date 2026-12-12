@@ -338,7 +338,9 @@ docs/             Team setup, architecture, decisions, runbook
 
 ## Before trusting it with real money
 
-- **Check the prices.** The pricing tables in
+- **Check the prices.** OpenRouter models are priced from OpenRouter's live
+  model list (at startup, then hourly), and each call is billed at the cost
+  OpenRouter reports. The direct OpenAI/Anthropic tables in
   [`gateway/internal/provider/pricing.go`](gateway/internal/provider/pricing.go)
   and [`providers/pricing.py`](providers/pricing.py) are hand-maintained and
   dated. Compare them with the providers' current pricing pages.

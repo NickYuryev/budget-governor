@@ -59,9 +59,11 @@ type streamOptions struct {
 }
 
 type openAIUsage struct {
-	PromptTokens        int `json:"prompt_tokens"`
-	CompletionTokens    int `json:"completion_tokens"`
-	TotalTokens         int `json:"total_tokens"`
+	PromptTokens     int `json:"prompt_tokens"`
+	CompletionTokens int `json:"completion_tokens"`
+	TotalTokens      int `json:"total_tokens"`
+	// Cost is what OpenRouter charged for the call, in USD; OpenAI omits it.
+	Cost                float64 `json:"cost"`
 	PromptTokensDetails struct {
 		CachedTokens int `json:"cached_tokens"`
 	} `json:"prompt_tokens_details"`
@@ -184,7 +186,7 @@ func (p *OpenAIProvider) Complete(ctx context.Context, req Request) (Response, e
 		// not the dated snapshot OpenAI echoes back in the response
 		// (e.g. "gpt-4o-mini-2024-07-18") — the pricing table is keyed
 		// by family, and snapshot pinning doesn't change price.
-		CostUSD:   CostUSD(req.Model, usage.TokensIn, parsed.Usage.PromptTokensDetails.CachedTokens, usage.TokensOut),
+		CostUSD:   parsed.Usage.costUSD(req.Model),
 		LatencyMs: time.Since(start).Milliseconds(),
 	}, nil
 }
@@ -284,7 +286,7 @@ func (p *OpenAIProvider) streamRaw(ctx context.Context, req Request, w StreamWri
 		}
 		var chunk openAIChunk
 		if json.Unmarshal([]byte(payload), &chunk) == nil && chunk.Usage != nil {
-			usage = Usage{TokensIn: chunk.Usage.PromptTokens, TokensOut: chunk.Usage.CompletionTokens}
+			usage = Usage{TokensIn: chunk.Usage.PromptTokens, TokensOut: chunk.Usage.CompletionTokens, CostUSD: chunk.Usage.costUSD(req.Model)}
 		}
 		if err := w.Write(StreamChunk{Raw: []byte(payload)}); err != nil {
 			return err
@@ -319,4 +321,14 @@ func parseOpenAIError(resp *http.Response) error {
 		Message:    msg,
 		RetryAfter: retryAfter,
 	}
+}
+
+// costUSD prefers the charge the upstream reported (OpenRouter's
+// usage.cost covers tiered and cache-write pricing the table can't);
+// otherwise it prices the usage, cached prompt tokens included.
+func (u openAIUsage) costUSD(model string) float64 {
+	if u.Cost > 0 {
+		return u.Cost
+	}
+	return CostUSD(model, u.PromptTokens, u.PromptTokensDetails.CachedTokens, u.CompletionTokens)
 }

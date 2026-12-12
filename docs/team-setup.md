@@ -89,6 +89,13 @@ gateway can serve them (`GET /v1/models`). They save it as
 Other agents built on OpenAI-compatible clients (the AI SDK, LangChain,
 aider, Continue, ...) are set up the same way: base URL plus key.
 
+Through OpenRouter every model with a fixed price works (about 450),
+priced from OpenRouter's public model list at startup and hourly; each
+call is then billed at the cost OpenRouter reports for it. To offer fewer,
+set `OPENROUTER_MODELS` to globs, e.g. `anthropic/*,openai/gpt-5*`.
+Near a cap, requests still move down the built-in cheap ladder
+(`mistral-small-3.2`, `mistral-nemo`), never to an arbitrary model.
+
 A model the gateway can't serve, because it has no price (so it couldn't
 be capped) or its provider has no key here, gets a `404 model_not_found`
 with the closest available name: `model "openai/gpt-4.1-minii" is not
