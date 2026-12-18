@@ -1,4 +1,4 @@
-.PHONY: up down reset build logs migrate seed smoke demo demo-up bench test test-gateway test-controlplane test-advisor test-reconciliation clean
+.PHONY: up down reset build logs reset-password migrate seed smoke demo demo-up bench test test-gateway test-controlplane test-advisor test-reconciliation clean
 
 # Load the repo-root .env (API keys, OPENROUTER_SIMULATE) when there is one.
 COMPOSE := docker compose $(if $(wildcard .env),--env-file .env,) -f deploy/docker-compose.yml
@@ -26,6 +26,11 @@ build:
 
 logs:
 	$(COMPOSE) logs -f
+
+# Console manager password; keeps the team and its keys.
+reset-password:
+	$(COMPOSE) exec dashboard python -m app.console
+	$(COMPOSE) restart dashboard
 
 migrate:
 	$(COMPOSE) run --rm migrate

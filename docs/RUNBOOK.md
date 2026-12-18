@@ -35,7 +35,7 @@ cap that is too low.
 1. `python3 scripts/team.py list` to see who is where.
 2. If it is a runaway agent, ask the member to stop it, or
    `python3 scripts/team.py remove <name>` to cut them off immediately.
-3. If it is real work, raise it: `python3 scripts/team.py cap <name> --daily N`.
+3. If it is real work, raise it: `python3 scripts/team.py cap <name> --daily N` (or `--total N`), or drag their cap on the console.
 
 ### BurnRateHigh
 

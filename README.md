@@ -101,7 +101,8 @@ Then open:
 
 | What | URL | Login |
 |---|---|---|
-| Team budget board | http://localhost:4000 | |
+| Manager console | http://localhost:4000 | the password you set on first visit |
+| Demo team board | http://localhost:4000/demo | |
 | Grafana dashboards | http://localhost:3000 | `admin` / `admin` |
 | Alerts | http://localhost:9093 | |
 | Prometheus | http://localhost:9091 | |
@@ -111,7 +112,7 @@ Other commands: `make seed` (demo data), `make smoke` (end-to-end check),
 
 ### Watch one person drain a shared account
 
-The team budget board at http://localhost:4000 runs four people's agents
+The demo board at http://localhost:4000/demo runs four people's agents
 through the gateway on one OpenRouter account: Priya (code review on
 `gpt-4.1-mini`), Sam (research on `mistral-small-3.2`), Jonas (ticket triage
 on `mistral-nemo`) and Max. Press **Start run**, then **Token spike: Max**: Max starts pasting a whole
@@ -145,23 +146,32 @@ OPENAI_API_KEY=sk-...        # optional
 make up
 ```
 
-**2. Create the team and add people** with `scripts/team.py`:
+**2. Create the team** at http://localhost:4000: a name, a budget for the
+whole event (or per day), and a manager password. Then **Add member** for each
+person and send them the four lines it shows. They paste those into a terminal
+and opencode starts on your gateway, next to whatever providers they already
+have.
+
+**3. Run it from the same page:** spend, calls left and status per person,
+updated every two seconds. Drag a cap and it applies to that person's next
+call.
+
+Prefer a terminal? `scripts/team.py` does the same job. Each team is managed
+from where it was created, the console or the script.
 
 ```bash
-python3 scripts/team.py init my-team --daily 100   # team-wide cap, prints your admin key
+python3 scripts/team.py init my-team --total 100   # or --daily 100; prints your admin key
 ```
 
 ```bash
-python3 scripts/team.py add bob --daily 25         # prints Bob's key + setup lines
+python3 scripts/team.py add bob --total 25         # prints Bob's key + setup lines
 ```
-
-**3. Run it day to day:**
 
 | Command | What it does |
 |---|---|
-| `team.py list` | Everyone's cap and last-24h spend |
-| `team.py cap bob --daily 40` | Change Bob's cap |
-| `team.py cap --daily 150` | Change the team cap |
+| `team.py list` | Everyone's cap and what they've spent of it |
+| `team.py cap bob --total 40` | Change Bob's cap |
+| `team.py cap --total 150` | Change the team cap |
 | `team.py rotate bob` | Bob lost his key: kill it, issue a new one |
 | `team.py remove kyle` | Cut someone off (history is kept) |
 
@@ -214,7 +224,7 @@ gateway translates to Anthropic and back.
 
 | Client | Works? |
 |---|---|
-| OpenCode, Vercel AI SDK, LangChain, aider, Continue, OpenAI SDKs | via `/v1/chat/completions`; `GET /v1/models` lists what each key can use, and `team.py add` prints a ready `opencode.json` |
+| OpenCode, Vercel AI SDK, LangChain, aider, Continue, OpenAI SDKs | via `/v1/chat/completions`; `GET /v1/models` lists what each key can use, and `GET /v1/opencode.json` is a ready opencode config |
 | Codex (Responses API, `/v1/responses`) | Not yet |
 | Claude Code (Messages API, `/v1/messages`) | Not yet |
 

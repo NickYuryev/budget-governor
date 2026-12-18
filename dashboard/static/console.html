@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Budget Governor</title>
+  <meta name="description" content="Set a team's AI budget, give each member a cap and a key, and watch spend as it happens.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Chivo+Mono:wght@400;500;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/styles.css">
+  <link rel="stylesheet" href="/static/console.css">
+</head>
+<body>
+  <header class="bar">
+    <div class="wrap bar__inner">
+      <a class="wordmark" href="/">Budget Governor</a>
+      <span class="mode" id="mode" hidden></span>
+      <div class="controls" id="controls" hidden>
+        <button type="button" class="btn btn--primary" id="add">Add member</button>
+        <button type="button" class="btn" id="settings">Budget settings</button>
+        <button type="button" class="btn btn--quiet" id="logout">Sign out</button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <noscript><div class="wrap notice">The console needs JavaScript.</div></noscript>
+
+    <form class="wrap gate" id="setup" hidden>
+      <h1>Create your team</h1>
+      <label>Team name <input name="team" required maxlength="80" autocomplete="organization"></label>
+      <label>Team budget, USD <input name="budget_usd" type="number" min="0.01" step="any" required inputmode="decimal" value="50"></label>
+      <fieldset>
+        <legend>The budget</legend>
+        <label class="radio"><input type="radio" name="period" value="total" checked> Is a total for the whole event</label>
+        <label class="radio"><input type="radio" name="period" value="daily"> Resets every day at 00:00 UTC</label>
+      </fieldset>
+      <label>Gateway address for teammates <input name="gateway_url" type="url" required pattern="https?://[^\s\/]+"></label>
+      <p class="hint" data-localhost hidden>Only this computer can reach localhost. For other laptops, use this computer’s network address, such as http://192.168.1.20:8080.</p>
+      <label>Manager password <input name="password" type="password" minlength="8" required autocomplete="new-password"></label>
+      <p class="form-error" role="alert"></p>
+      <button class="btn btn--primary">Create team</button>
+    </form>
+
+    <form class="wrap gate" id="login" hidden>
+      <h1 id="login-team">Sign in</h1>
+      <label>Manager password <input name="password" type="password" required autocomplete="current-password"></label>
+      <p class="form-error" role="alert"></p>
+      <button class="btn btn--primary">Sign in</button>
+    </form>
+
+    <div id="board" hidden>
+      <section class="band band--ink" aria-labelledby="team-head">
+        <div class="wrap">
+          <div class="team-head">
+            <div class="team-title">
+              <h1 id="team-head"></h1>
+              <span class="pill" id="team-state"></span>
+            </div>
+            <p class="team-figure"><span class="figure" id="spent">$0.00</span><span class="team-of" id="of"></span></p>
+          </div>
+          <div class="meter" id="meter" role="img"><span class="meter__part meter__part--max" id="meter-fill"></span></div>
+          <dl class="legend">
+            <div><dt>Left</dt><dd id="left"></dd></div>
+            <div id="pace-row" hidden><dt>At the last hour’s pace, lasts</dt><dd id="pace"></dd></div>
+            <div><dt>Member caps add up to</dt><dd id="allotted"></dd></div>
+          </dl>
+        </div>
+      </section>
+
+      <section class="wrap block" aria-labelledby="members-head">
+        <div class="block__head">
+          <h2 id="members-head">Members</h2>
+          <p class="block__note">Cap changes apply to the next call. Rerouted and blocked: last 24 hours.</p>
+        </div>
+        <div class="table-wrap">
+          <table class="board">
+            <thead>
+              <tr><th scope="col">Member</th><th scope="col">Status</th><th scope="col">Spent</th><th scope="col">Cap</th><th scope="col" class="num">Calls left</th><th scope="col" class="num">Rerouted</th><th scope="col" class="num">Blocked</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr>
+            </thead>
+            <tbody id="members"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="wrap block block--last" aria-labelledby="calls-head">
+        <div class="block__head"><h2 id="calls-head">Latest calls</h2></div>
+        <div class="table-wrap">
+          <table class="feed">
+            <thead>
+              <tr><th scope="col">Time</th><th scope="col">Member</th><th scope="col">Requested</th><th scope="col">Served</th><th scope="col" class="num">Tokens</th><th scope="col" class="num">Cost</th><th scope="col">Result</th></tr>
+            </thead>
+            <tbody id="calls"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <dialog id="add-dialog" aria-labelledby="add-title">
+    <form method="dialog">
+      <h2 id="add-title">Add member</h2>
+      <label>Name <input name="name" required maxlength="80" autocomplete="off"></label>
+      <label><span id="add-cap-label">Cap, USD</span> <input name="cap_usd" type="number" min="0" step="any" required inputmode="decimal"></label>
+      <p class="form-error" role="alert"></p>
+      <div class="dialog__actions"><button type="button" class="btn btn--quiet" data-close>Cancel</button><button class="btn btn--primary">Add member</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="key-dialog" aria-labelledby="key-title">
+    <h2 id="key-title"></h2>
+    <p>Send them these lines to run in a terminal. The key won’t be shown again.</p>
+    <pre id="key-lines" tabindex="0"></pre>
+    <p class="hint" data-localhost hidden>This address only works on this computer. Change it in Budget settings, then issue a new key.</p>
+    <div class="dialog__actions"><button type="button" class="btn btn--quiet" data-close>Done</button><button type="button" class="btn btn--primary" id="copy">Copy</button></div>
+  </dialog>
+
+  <dialog id="settings-dialog" aria-labelledby="settings-title">
+    <form method="dialog">
+      <h2 id="settings-title">Budget settings</h2>
+      <label>Team budget, USD <input name="budget_usd" type="number" min="0" step="any" required inputmode="decimal"></label>
+      <fieldset>
+        <legend>The budget and every member’s cap</legend>
+        <label class="radio"><input type="radio" name="period" value="total"> Are totals for the whole event</label>
+        <label class="radio"><input type="radio" name="period" value="daily"> Reset every day at 00:00 UTC</label>
+      </fieldset>
+      <p class="hint" id="period-hint" hidden></p>
+      <label>Gateway address for teammates <input name="gateway_url" type="url" required pattern="https?://[^\s\/]+"></label>
+      <p class="hint" data-localhost hidden>Only this computer can reach localhost. For other laptops, use this computer’s network address, such as http://192.168.1.20:8080.</p>
+      <p class="form-error" role="alert"></p>
+      <div class="dialog__actions"><button type="button" class="btn btn--quiet" data-close>Cancel</button><button class="btn btn--primary">Save</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="confirm-dialog" aria-labelledby="confirm-title">
+    <form method="dialog">
+      <h2 id="confirm-title"></h2>
+      <p id="confirm-text"></p>
+      <p class="form-error" role="alert"></p>
+      <div class="dialog__actions"><button type="button" class="btn btn--quiet" data-close>Cancel</button><button class="btn btn--primary" id="confirm-ok"></button></div>
+    </form>
+  </dialog>
+
+  <div class="toast" id="toast" role="alert" hidden></div>
+  <script src="/static/console.js" defer></script>
+</body>
+</html>

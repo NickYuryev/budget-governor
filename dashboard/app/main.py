@@ -1,5 +1,5 @@
-"""Team budget dashboard: sets up a demo team, runs their agents through the
-gateway, and shows who spent what and where the gateway stepped in."""
+"""The manager console at /, and at /demo a sandbox: it sets up a demo team,
+runs their agents through the gateway, and shows where the gateway stepped in."""
 from __future__ import annotations
 
 import asyncio
@@ -8,13 +8,14 @@ import time
 from pathlib import Path
 
 import httpx
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from providers.pricing import PRICING_TABLE
 
+from .console import Console, build_router
 from .simulator import Simulator
 from .team import BUDGET, MEMBERS, PREMIUM, STANDARD, Team
 
@@ -30,10 +31,20 @@ app = FastAPI(title="budget-governor dashboard")
 team = Team(CONTROLPLANE_URL, os.environ.get("PLATFORM_BOOTSTRAP_TOKEN", ""), os.environ.get("DATA_DIR", "/data"))
 sim = Simulator(GATEWAY_URL, live=LIVE, live_max_calls=int(os.environ.get("LIVE_MAX_CALLS", "40")))
 http = httpx.AsyncClient(timeout=15)
+console = Console(CONTROLPLANE_URL, GATEWAY_URL, os.environ.get("PLATFORM_BOOTSTRAP_TOKEN", ""), os.environ.get("DATA_DIR", "/data"), http)
+app.include_router(build_router(console, LIVE))
 starting = asyncio.Lock()
 live_at: float = 0.0  # when the newest team's budgets are live in the gateway
 
 TIERS = {PREMIUM: "premium", STANDARD: "standard", BUDGET: "budget"}
+
+
+@app.middleware("http")
+async def revalidate(request: Request, call_next):
+    # Without this, browsers keep old scripts and styles after an upgrade.
+    response = await call_next(request)
+    response.headers.setdefault("Cache-Control", "no-cache")
+    return response
 
 
 class RunRequest(BaseModel):
@@ -45,8 +56,10 @@ class MaxxRequest(BaseModel):
 
 
 @app.post("/api/run")
-async def run(body: RunRequest) -> dict:
+async def run(body: RunRequest, request: Request) -> dict:
     global live_at
+    if LIVE and not console.signed_in(request):
+        raise HTTPException(403, "The demo spends real money on a live gateway: sign in to the console first")
     if starting.locked():
         raise HTTPException(409, "a run is already starting")
     await starting.acquire()
@@ -135,6 +148,11 @@ async def healthz() -> dict:
 
 @app.get("/")
 async def index() -> FileResponse:
+    return FileResponse(STATIC / "console.html")
+
+
+@app.get("/demo")
+async def demo() -> FileResponse:
     return FileResponse(STATIC / "index.html")
 
 

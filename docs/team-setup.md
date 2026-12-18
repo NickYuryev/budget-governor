@@ -1,6 +1,6 @@
 # Running Budget Governor for your team
 
-You have one company Anthropic (or OpenAI) key and a few people running AI
+You have one company OpenRouter, Anthropic or OpenAI key and a few people running AI
 agents. This page sets it up so each person has their own cap, nobody can
 spend from anyone else's, and you hear about it before a cap is hit.
 
@@ -28,7 +28,7 @@ runs out first blocks the call.
 ## 1. Run the stack and put the real key on it
 
 ```bash
-cp .env.example .env      # set ANTHROPIC_API_KEY and/or OPENAI_API_KEY
+cp .env.example .env      # set OPENROUTER_API_KEY (with OPENROUTER_SIMULATE=false), ANTHROPIC_API_KEY or OPENAI_API_KEY
 make up
 ```
 
@@ -37,20 +37,31 @@ before exposing the server to anyone.
 
 ## 2. Create the team and its members
 
+Open http://localhost:4000 and fill in the form. Do it before others can reach
+the machine: whoever submits it first sets the manager password.
+
+* **Budget:** a total for the whole event, which never resets, or an amount
+  per day (UTC). Every member's cap works the same way.
+* **Gateway address:** what teammates' laptops use to reach this machine.
+  `localhost` only works on this one. On a Mac, `ipconfig getifaddr en0`
+  prints the address; use `http://<that>:8080`.
+
+**Add member** gives each person a key and the lines to run. The key is shown
+once; **New key** replaces it.
+
+The same from a terminal (a separate team; the console only shows its own):
+
 ```bash
-python3 scripts/team.py init my-team --daily 100
+python3 scripts/team.py init my-team --total 100   # or --daily 100
 # copy the two export lines it prints (keep the admin key private)
 
-python3 scripts/team.py add bob   --daily 25
-python3 scripts/team.py add sarah --daily 25
-python3 scripts/team.py add kyle  --daily 25
+python3 scripts/team.py add bob   --total 25
+python3 scripts/team.py add sarah --total 25
 ```
 
-Each `add` prints that member's key and setup lines. The key is shown once.
-
-A cap is a hard limit on spend per day (UTC): a member with $25 can't spend
-more than $25 between two midnights, and changing a cap counts what they
-have already spent that day. When a member is close to their cap, the gateway may switch
+A cap is a hard limit: a member with $25 can't spend more than $25 in total,
+or between two midnights if it is daily. Changing a cap counts what they have
+already spent. When a member is close to their cap, the gateway may switch
 a call to a cheaper model before it blocks them. They always see it: the reply
 starts with a one-line `[Budget Governor]` notice naming both models. Agent
 requests (ones that send tools, like opencode's) only switch to models in
@@ -81,11 +92,12 @@ format and back, so the agent's tool loop sees normal OpenAI responses.
 
 ### OpenCode
 
-`team.py add` (and `rotate`) prints a ready `opencode.json` for the member:
-the provider block pointing at the gateway, with exactly the models the
-gateway can serve them (`GET /v1/models`). They save it as
-`~/.config/opencode/opencode.json` (or merge its `provider` block), run
-`export BG_API_KEY=<their key>`, and pick a `budget-governor/...` model.
+The member runs the lines from **Add member** (or `team.py add`). They
+download `GET /v1/opencode.json`, which lists the models the gateway can serve,
+to `~/.config/opencode/budget-governor.json` and point `OPENCODE_CONFIG` at
+it. opencode merges that with the member's own config, so their other providers
+stay. They pick a `budget-governor/...` model. To keep it for new terminals,
+add the two `export` lines to their shell profile.
 Other agents built on OpenAI-compatible clients (the AI SDK, LangChain,
 aider, Continue, ...) are set up the same way: base URL plus key.
 
@@ -110,10 +122,19 @@ gets a 403 `agent_mismatch`; leaving it out is fine.
 
 ## 4. Day to day
 
+Everything is on the console: drag a cap, replace a key, remove someone, or
+change the team budget under **Budget settings**. "Calls left" divides what a
+member has left by their own average cost per call over the last 24 hours.
+
+Forgot the manager password? Run `make reset-password` on the machine. The
+team and everyone's keys stay.
+
+In a terminal:
+
 ```bash
-python3 scripts/team.py list               # caps and last-24h spend
-python3 scripts/team.py cap bob --daily 40 # raise or lower a cap
-python3 scripts/team.py cap --daily 150    # the team cap
+python3 scripts/team.py list               # caps and what's been spent of them
+python3 scripts/team.py cap bob --total 40 # raise or lower a cap
+python3 scripts/team.py cap --total 150    # the team cap
 python3 scripts/team.py rotate bob         # lost key: revoke + reissue
 python3 scripts/team.py remove kyle        # left the team: revoke keys
 ```
@@ -137,7 +158,9 @@ http://localhost:9093.
 
 ## Known gaps
 
-* There is no web admin page; `team.py` and Grafana are the interface.
+* The console manages one team and can't take over a team made with `team.py`.
+* The console and gateway speak plain HTTP. Put a TLS proxy in front before
+  using them outside a network you trust.
 * On the AWS deploy, spend is written to DynamoDB, while `team.py list`, the
   control plane's spend API and the Slack alert read Postgres. Until that
   is reconciled, those show $0 on AWS (caps are still enforced).
