@@ -21,6 +21,8 @@ type OpenAIProvider struct {
 	BaseURL    string
 	HTTPClient *http.Client
 	Label      string // provider name in metrics; "openai" when empty
+	// StreamStall is the longest silence allowed in a stream; directStall when 0.
+	StreamStall time.Duration
 }
 
 func NewOpenAIProvider(apiKey, baseURL string) *OpenAIProvider {
@@ -28,7 +30,7 @@ func NewOpenAIProvider(apiKey, baseURL string) *OpenAIProvider {
 		APIKey:  apiKey,
 		BaseURL: strings.TrimRight(baseURL, "/"),
 		HTTPClient: &http.Client{
-			Timeout: 60 * time.Second,
+			Timeout: maxCallTime,
 		},
 	}
 }
@@ -123,7 +125,7 @@ func toOpenAIRequest(req Request) openAIChatRequest {
 	}
 }
 
-func (p *OpenAIProvider) do(ctx context.Context, body any) (*http.Response, error) {
+func (p *OpenAIProvider) do(ctx context.Context, body any, stream bool) (*http.Response, error) {
 	buf, err := json.Marshal(body)
 	if err != nil {
 		return nil, err
@@ -134,7 +136,11 @@ func (p *OpenAIProvider) do(ctx context.Context, body any) (*http.Response, erro
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
 	httpReq.Header.Set("Authorization", "Bearer "+p.APIKey)
-	return p.HTTPClient.Do(httpReq)
+	stall := directStall
+	if stream && p.StreamStall > 0 {
+		stall = p.StreamStall
+	}
+	return doWithStall(p.HTTPClient, httpReq, stall)
 }
 
 func (p *OpenAIProvider) Complete(ctx context.Context, req Request) (Response, error) {
@@ -148,7 +154,7 @@ func (p *OpenAIProvider) Complete(ctx context.Context, req Request) (Response, e
 		body = plain
 	}
 
-	httpResp, err := p.do(ctx, body)
+	httpResp, err := p.do(ctx, body, false)
 	if err != nil {
 		return Response{}, err
 	}
@@ -209,7 +215,7 @@ func (p *OpenAIProvider) Stream(ctx context.Context, req Request, w StreamWriter
 	body := toOpenAIRequest(req)
 	body.Stream = true
 
-	httpResp, err := p.do(ctx, body)
+	httpResp, err := p.do(ctx, body, true)
 	if err != nil {
 		return err
 	}
@@ -264,7 +270,7 @@ func (p *OpenAIProvider) Stream(ctx context.Context, req Request, w StreamWriter
 // streamRaw forwards every upstream chunk to the client verbatim (tool-call
 // deltas included) and records usage from the final usage chunk.
 func (p *OpenAIProvider) streamRaw(ctx context.Context, req Request, w StreamWriter) error {
-	httpResp, err := p.do(ctx, openAIRawBody(req, true))
+	httpResp, err := p.do(ctx, openAIRawBody(req, true), true)
 	if err != nil {
 		return err
 	}

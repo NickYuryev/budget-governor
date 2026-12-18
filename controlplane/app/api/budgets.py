@@ -31,8 +31,8 @@ class BudgetResponse(BaseModel):
 class UpsertBudgetRequest(BaseModel):
     agent_id: str | None = None
     task_id: str | None = None
-    token_limit: int | None = None
-    dollar_limit: float | None = None
+    token_limit: int | None = Field(default=None, gt=0)  # the gateway reads 0 tokens as "no limit"
+    dollar_limit: float | None = Field(default=None, ge=0)  # 0 blocks every paid call
     refill_rate_per_min: float = Field(default=0, ge=0)
     # With no refill: spend resets every period_seconds; 0 means it never resets.
     period_seconds: int = Field(default=86400, ge=0)

@@ -151,6 +151,25 @@ func (c *ConfigCache) Resolve(tenantID, agentID, taskID string) []BucketRef {
 	return refs
 }
 
+// TenantRefs returns the tenant-wide and per-agent buckets of a tenant,
+// with the agent ID ("" for the tenant-wide one) as map key.
+func (c *ConfigCache) TenantRefs(tenantID string) map[string]BucketRef {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	out := map[string]BucketRef{}
+	for k, l := range c.data {
+		if k.TenantID != tenantID || k.TaskID != "" {
+			continue
+		}
+		scope := ScopeAgent
+		if k.AgentID == "" {
+			scope = ScopeTenant
+		}
+		out[k.AgentID] = BucketRef{Scope: scope, Key: Key(tenantID, k.AgentID, "", scope), Limits: l}
+	}
+	return out
+}
+
 // limitsFromRow turns one budgets row into enforcement limits.
 // refill_rate_per_min is in the unit of the row's primary limit: tokens
 // per minute when token_limit is set, dollars per minute when only
@@ -167,6 +186,11 @@ func limitsFromRow(r row) Limits {
 	}
 	if r.DollarLimit.Valid {
 		limits.DollarLimit = r.DollarLimit.Float64
+		if limits.DollarLimit == 0 {
+			// 0 in Limits means "not enforced", but a configured $0 cap means
+			// no spending: use a limit no priced call fits under.
+			limits.DollarLimit = 1e-9
+		}
 		if r.TokenLimit.Valid && r.TokenLimit.Int64 > 0 {
 			// Dollar refill tracks the token refill cadence, scaled to the
 			// dollar ceiling, so both dimensions replenish on one schedule.

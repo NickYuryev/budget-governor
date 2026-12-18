@@ -105,7 +105,7 @@ func main() {
 		Mock:      provider.NewMockProvider(cfg.MockProviderLatencyMinMs, cfg.MockProviderLatencyMaxMs),
 		OpenRouter: &provider.OpenAIProvider{
 			APIKey: cfg.OpenRouterAPIKey, BaseURL: cfg.OpenRouterBaseURL, Label: "openrouter",
-			HTTPClient: &http.Client{Timeout: 60 * time.Second},
+			HTTPClient: &http.Client{Timeout: 10 * time.Minute}, StreamStall: provider.OpenRouterStall,
 		},
 		SimulateOpenRouter: cfg.OpenRouterSimulate,
 	}

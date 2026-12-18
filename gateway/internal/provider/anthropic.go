@@ -28,7 +28,7 @@ func NewAnthropicProvider(apiKey, baseURL string) *AnthropicProvider {
 		APIKey:     apiKey,
 		BaseURL:    strings.TrimRight(baseURL, "/"),
 		APIVersion: "2023-06-01",
-		HTTPClient: &http.Client{Timeout: 60 * time.Second},
+		HTTPClient: &http.Client{Timeout: maxCallTime},
 	}
 }
 
@@ -119,7 +119,7 @@ func (p *AnthropicProvider) do(ctx context.Context, body any) (*http.Response, e
 	httpReq.Header.Set("Content-Type", "application/json")
 	httpReq.Header.Set("x-api-key", p.APIKey)
 	httpReq.Header.Set("anthropic-version", p.APIVersion)
-	return p.HTTPClient.Do(httpReq)
+	return doWithStall(p.HTTPClient, httpReq, directStall)
 }
 
 func (p *AnthropicProvider) Complete(ctx context.Context, req Request) (Response, error) {

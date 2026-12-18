@@ -22,7 +22,8 @@
 -- ARGV[1]  = requested_tokens (integer, pre-flight estimate)
 -- ARGV[2]  = requested_usd (number, 0 if the model is unpriced)
 -- ARGV[3]  = state_ttl_seconds (EXPIRE applied to touched bucket keys so
---            buckets for deleted tenants/agents don't accumulate forever)
+--            buckets for deleted tenants/agents don't accumulate forever;
+--            at least one window long, and never for totals)
 -- ARGV[3 + 5*(i-1) + 1] = token_limit for KEYS[i]      (0 = not enforced)
 -- ARGV[3 + 5*(i-1) + 2] = usd_limit for KEYS[i]         (0 = not enforced)
 -- ARGV[3 + 5*(i-1) + 3] = refill_tokens_per_sec for KEYS[i]
@@ -66,6 +67,7 @@ local spent_usd = {}
 local token_limits = {}
 local usd_limits = {}
 local windows = {}
+local totals = {}
 
 -- Phase 1: compute current spend for every bucket without mutating
 -- anything yet.
@@ -119,6 +121,7 @@ for i = 1, n do
     windows[i] = current
   else
     windows[i] = 0
+    totals[i] = true
   end
   -- Reconcile refunds can push spend below zero; it never counts as credit.
   if tokens < 0 then tokens = 0 end
@@ -156,8 +159,10 @@ for i = 1, n do
     'last_ts', tostring(now),
     'window_start', tostring(windows[i]))
   redis.call('HDEL', KEYS[i], 'tokens_remaining', 'usd_remaining', 'last_refill_ts')
-  if state_ttl > 0 then
-    redis.call('EXPIRE', KEYS[i], state_ttl)
+  if totals[i] then
+    redis.call('PERSIST', KEYS[i])  -- expiring a never-resetting total would reset it
+  elseif state_ttl > 0 then
+    redis.call('EXPIRE', KEYS[i], math.max(state_ttl, tonumber(ARGV[3 + 5 * (i - 1) + 5])))
   end
 
   local final_tokens = token_limits[i] - new_tokens

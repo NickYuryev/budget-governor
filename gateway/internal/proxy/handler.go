@@ -59,6 +59,8 @@ func (h *Handler) now() time.Time {
 func (h *Handler) RegisterRoutes(r gin.IRouter) {
 	r.POST("/v1/chat/completions", h.authMiddleware(auth.ScopeAgent, auth.ScopeAdmin), h.ChatCompletions)
 	r.GET("/v1/models", h.authMiddleware(auth.ScopeAgent, auth.ScopeAdmin), h.ListModels)
+	r.GET("/v1/opencode.json", h.authMiddleware(auth.ScopeAgent, auth.ScopeAdmin), h.OpencodeConfig)
+	r.GET("/v1/budgets", h.authMiddleware(auth.ScopeAdmin), h.ListBudgets)
 }
 
 // authMiddleware validates the Authorization header and enforces that
@@ -163,10 +165,7 @@ func (h *Handler) ChatCompletions(c *gin.Context) {
 	}
 
 	estTokensIn := provider.EstimateMessagesTokens(req.System, req.Messages) + provider.EstimateTokens(toolsText)
-	estTokensOut := req.MaxTokens
-	if estTokensOut <= 0 {
-		estTokensOut = defaultOutputTokenEstimate
-	}
+	estTokensOut := outputEstimate(req)
 	estTokens := int64(estTokensIn + estTokensOut)
 	estUSD := provider.CostUSD(req.Model, estTokensIn, 0, estTokensOut)
 
@@ -186,6 +185,14 @@ func (h *Handler) ChatCompletions(c *gin.Context) {
 	// path by construction -- this branch is not it), then let the
 	// deterministic policy engine decide. See docs/DECISIONS.md ADR-003.
 	h.handleBudgetPressure(c, req, refs, decision, estTokensIn, estTokens, estUSD, start)
+}
+
+// outputEstimate is the reply size reserved up front for a call.
+func outputEstimate(req provider.Request) int {
+	if req.MaxTokens > 0 {
+		return req.MaxTokens
+	}
+	return defaultOutputTokenEstimate
 }
 
 // nothingCanFit reports whether the bucket that failed is too empty for any
@@ -262,10 +269,7 @@ func (h *Handler) handleBudgetPressure(c *gin.Context, req provider.Request, ref
 	case policy.ActionRetryWithModel:
 		retryReq := req
 		retryReq.Model = policyOutcome.Model
-		retryTokensOut := retryReq.MaxTokens
-		if retryTokensOut <= 0 {
-			retryTokensOut = defaultOutputTokenEstimate
-		}
+		retryTokensOut := outputEstimate(retryReq)
 		retryTokens := int64(estTokensIn + retryTokensOut)
 		retryUSD := provider.CostUSD(retryReq.Model, estTokensIn, 0, retryTokensOut)
 
@@ -361,7 +365,7 @@ func (h *Handler) doDispatch(c *gin.Context, req provider.Request, refs []budget
 	p := h.Router.Select(req.Model)
 
 	if req.Stream {
-		h.streamDispatch(c, req, refs, estTokens, estUSD, decisionLabel, advice, notice, start, p)
+		h.streamDispatch(c, req, refs, estTokens, estUSD, decisionLabel, reason, advice, notice, start, p)
 		return
 	}
 
@@ -421,15 +425,29 @@ func (h *Handler) handleProviderError(c *gin.Context, req provider.Request, refs
 
 	var perr *provider.ProviderError
 	status := http.StatusBadGateway
-	message := err.Error()
 	if errors.As(err, &perr) {
 		status = mapProviderStatus(perr.StatusCode)
-		message = perr.Message
 		h.Metrics.ProviderErrorsTotal.WithLabelValues(providerNameFor(h.Router, req.Model), statusClass(status)).Inc()
 	}
 
 	h.finish(c, req, refs, budget.Decision{}, "rejected", "upstream_error", start, provider.Usage{}, 0, status)
-	c.JSON(status, ErrorResponse{}.withMessage(message, "upstream_error"))
+	c.JSON(status, ErrorResponse{}.withMessage(providerMessage(err), "upstream_error"))
+}
+
+// providerMessage is the upstream error text without its type prefix. A 401 or
+// 402 is about the gateway's own key, which the caller would take for theirs.
+func providerMessage(err error) string {
+	var perr *provider.ProviderError
+	if errors.As(err, &perr) {
+		switch perr.StatusCode {
+		case http.StatusUnauthorized:
+			return "Budget Governor: the model provider rejected the team's key (" + perr.Message + "). Your own key is fine. Tell your team admin."
+		case http.StatusPaymentRequired:
+			return "Budget Governor: the team's account with the model provider is out of credit (" + perr.Message + "). Tell your team admin."
+		}
+		return perr.Message
+	}
+	return err.Error()
 }
 
 func mapProviderStatus(providerStatus int) int {
@@ -555,4 +573,56 @@ func (h *Handler) ListModels(c *gin.Context) {
 		data = append(data, model{ID: m, Object: "model", OwnedBy: provider.Family(m)})
 	}
 	c.JSON(http.StatusOK, gin.H{"object": "list", "data": data})
+}
+
+// OpencodeConfig answers GET /v1/opencode.json with an opencode config for
+// this gateway, at the address the caller reached it on. The key stays in
+// the BG_API_KEY environment variable.
+func (h *Handler) OpencodeConfig(c *gin.Context) {
+	scheme := "http"
+	if c.Request.TLS != nil || c.GetHeader("X-Forwarded-Proto") == "https" {
+		scheme = "https"
+	}
+	models := gin.H{}
+	for _, m := range h.Router.Models() {
+		if provider.Family(m) != "mock" {
+			models[m] = gin.H{"name": m}
+		}
+	}
+	c.IndentedJSON(http.StatusOK, gin.H{
+		"$schema": "https://opencode.ai/config.json",
+		"provider": gin.H{"budget-governor": gin.H{
+			"npm":     "@ai-sdk/openai-compatible",
+			"name":    "Budget Governor",
+			"options": gin.H{"baseURL": scheme + "://" + c.Request.Host + "/v1", "apiKey": "{env:BG_API_KEY}"},
+			"models":  models,
+		}},
+	})
+}
+
+// ListBudgets answers GET /v1/budgets with the caps and spend this gateway
+// is enforcing right now for the caller's team, straight from the buckets.
+// Spend includes what calls in flight have reserved.
+func (h *Handler) ListBudgets(c *gin.Context) {
+	type item struct {
+		AgentID       string  `json:"agent_id"` // "" for the team-wide cap
+		LimitUSD      float64 `json:"limit_usd"`
+		SpentUSD      float64 `json:"spent_usd"`
+		WindowSeconds int64   `json:"window_seconds"` // 0: never resets
+	}
+	out := []item{}
+	for agentID, ref := range h.ConfigCache.TenantRefs(identityFrom(c).TenantID) {
+		if ref.Limits.DollarLimit <= 0 {
+			continue
+		}
+		// A zero-cost check reads the bucket with the enforcement script
+		// itself, so window resets and refills are applied the same way.
+		d, err := h.Enforcer.CheckAndDecrement(c.Request.Context(), []budget.BucketRef{ref}, 0, 0)
+		if err != nil {
+			c.JSON(http.StatusServiceUnavailable, ErrorResponse{}.withMessage("budget backend unavailable", "budget_backend_unavailable"))
+			return
+		}
+		out = append(out, item{AgentID: agentID, LimitUSD: ref.Limits.DollarLimit, SpentUSD: ref.Limits.DollarLimit - d.RemainingUSD, WindowSeconds: ref.Limits.WindowSeconds})
+	}
+	c.JSON(http.StatusOK, gin.H{"data": out})
 }

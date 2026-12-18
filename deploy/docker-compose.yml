@@ -24,6 +24,8 @@ services:
 
   redis:
     image: redis:7-alpine
+    # Spend counters live here: save within a minute so a crash can't forget more.
+    command: ["redis-server", "--save", "60", "1"]
     ports:
       - "6379:6379"
     volumes:

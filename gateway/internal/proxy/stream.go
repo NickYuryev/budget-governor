@@ -25,6 +25,7 @@ type sseChunkWriter struct {
 	flusher      http.Flusher
 	wroteHeaders bool
 	finalUsage   provider.Usage
+	chunks       int // text/tool chunks sent, about one token each
 }
 
 type sseDelta struct {
@@ -78,6 +79,7 @@ func (w *sseChunkWriter) Write(chunk provider.StreamChunk) error {
 		return err
 	}
 
+	w.chunks++
 	if chunk.Raw != nil {
 		return w.writeData(chunk.Raw)
 	}
@@ -121,7 +123,7 @@ func (w *sseChunkWriter) writeData(b []byte) error {
 // budget was already reserved by the caller before this runs, and is
 // reconciled against actual usage once the stream's terminal chunk
 // (carrying Usage) arrives.
-func (h *Handler) streamDispatch(c *gin.Context, req provider.Request, refs []budget.BucketRef, estTokens int64, estUSD float64, decisionLabel, advice, notice string, start time.Time, p provider.Provider) {
+func (h *Handler) streamDispatch(c *gin.Context, req provider.Request, refs []budget.BucketRef, estTokens int64, estUSD float64, decisionLabel, reason, advice, notice string, start time.Time, p provider.Provider) {
 	flusher, ok := c.Writer.(http.Flusher)
 	if !ok {
 		// Should not happen with gin's default ResponseWriter, but fail
@@ -145,6 +147,21 @@ func (h *Handler) streamDispatch(c *gin.Context, req provider.Request, refs []bu
 		// longer switch to a JSON error response. Log it and reconcile
 		// whatever usage we do have (possibly zero).
 		h.Logf.Error("stream error after headers sent", "trace_id", req.TraceID, "error", err)
+		cause := "client_cancelled"
+		if c.Request.Context().Err() == nil { // upstream broke, client is still there: tell it
+			cause = "stream_interrupted"
+			b, _ := json.Marshal(ErrorResponse{}.withMessage(providerMessage(err), "upstream_error"))
+			_ = writer.writeData(b)
+		}
+		if reason == "" { // a reroute's reason is worth more to the spend views
+			reason = cause
+		}
+	}
+	if writer.finalUsage.TokensIn+writer.finalUsage.TokensOut == 0 {
+		// Cut short before the usage chunk (the member pressed Esc, or the
+		// upstream broke). The provider still bills the prompt and what was
+		// generated, so refunding it all would make cancelled calls free.
+		writer.finalUsage = provider.Usage{TokensIn: int(estTokens) - outputEstimate(req), TokensOut: writer.chunks}
 	}
 
 	actualUSD := writer.finalUsage.CostUSD
@@ -155,5 +172,5 @@ func (h *Handler) streamDispatch(c *gin.Context, req provider.Request, refs []bu
 		h.Logf.Warn("bucket reconcile failed (stream)", "trace_id", req.TraceID, "error", rerr)
 	}
 
-	h.finish(c, req, refs, budget.Decision{Allowed: true}, decisionLabel, "", start, writer.finalUsage, actualUSD, http.StatusOK)
+	h.finish(c, req, refs, budget.Decision{Allowed: true}, decisionLabel, reason, start, writer.finalUsage, actualUSD, http.StatusOK)
 }

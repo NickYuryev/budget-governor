@@ -119,10 +119,15 @@ async def test_agent_and_task_scoped_budgets(client, tenant_with_admin_key):
 
 
 @pytest.mark.asyncio
-async def test_upsert_rejects_negative_period_or_refill(client, tenant_with_admin_key):
+async def test_upsert_rejects_limits_the_gateway_would_misread(client, tenant_with_admin_key):
     tenant, admin_key = tenant_with_admin_key
     headers = {"Authorization": f"Bearer {admin_key}"}
-    for body in ({"dollar_limit": 5.0, "period_seconds": -1}, {"dollar_limit": 5.0, "refill_rate_per_min": -0.1}):
+    for body in (
+        {"dollar_limit": 5.0, "period_seconds": -1},
+        {"dollar_limit": 5.0, "refill_rate_per_min": -0.1},
+        {"dollar_limit": -1.0},
+        {"token_limit": 0},  # the gateway would read it as "no limit"
+    ):
         resp = await client.post(f"/v1/budgets/{tenant['id']}", json=body, headers=headers)
         assert resp.status_code == 422
 

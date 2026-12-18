@@ -2,6 +2,7 @@ package budget
 
 import (
 	"context"
+	"database/sql"
 	"sync"
 	"testing"
 	"time"
@@ -364,5 +365,33 @@ func TestCheckAndDecrement_MigratesRemainingBalanceState(t *testing.T) {
 	}
 	if mr.HGet(refs[0].Key, "usd_remaining") != "" {
 		t.Error("old field must be removed after the first write")
+	}
+}
+
+func TestCheckAndDecrement_IdleTotalIsNotForgotten(t *testing.T) {
+	e, mr := newTestEnforcer(t) // state TTL: 1 hour
+	total := []BucketRef{{Scope: ScopeTenant, Key: "total", Limits: Limits{DollarLimit: 10}}}
+	weekly := []BucketRef{{Scope: ScopeTenant, Key: "weekly", Limits: Limits{DollarLimit: 10, WindowSeconds: 7 * 86400}}}
+	daily := []BucketRef{{Scope: ScopeTenant, Key: "total", Limits: Limits{DollarLimit: 10, WindowSeconds: 86400}}}
+	ctx := context.Background()
+	for _, refs := range [][]BucketRef{daily, total, weekly} { // daily first: switching to a total must drop its TTL
+		if d, err := e.CheckAndDecrement(ctx, refs, 0, 4); err != nil || !d.Allowed {
+			t.Fatalf("%+v %v", d, err)
+		}
+	}
+	if ttl := mr.TTL("total"); ttl != 0 {
+		t.Errorf("total has TTL %s: an idle event budget would reset itself", ttl)
+	}
+	if ttl := mr.TTL("weekly"); ttl < 7*24*time.Hour {
+		t.Errorf("weekly TTL = %s, shorter than its window", ttl)
+	}
+}
+
+func TestLimitsFromRow_ZeroDollarCapBlocks(t *testing.T) {
+	e, _ := newTestEnforcer(t)
+	l := limitsFromRow(row{DollarLimit: sql.NullFloat64{Float64: 0, Valid: true}})
+	d, err := e.CheckAndDecrement(context.Background(), []BucketRef{{Scope: ScopeAgent, Key: "paused", Limits: l}}, 10, 0.00001)
+	if err != nil || d.Allowed {
+		t.Errorf("a $0 cap must block, got %+v %v", d, err)
 	}
 }

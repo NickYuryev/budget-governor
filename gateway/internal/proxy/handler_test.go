@@ -486,3 +486,25 @@ func TestListModels(t *testing.T) {
 		t.Errorf("without a key: status = %d, want 401", w.Code)
 	}
 }
+
+func TestOpencodeConfig_UsesTheCallersAddressAndNoKey(t *testing.T) {
+	env := setupTestEnv(t, "http://127.0.0.1:1")
+	key := issueKey(t, env.sqlMock, "tenant-oc", "agent")
+	w := doRequest(env.router, http.MethodGet, "/v1/opencode.json", key, nil, map[string]string{"X-Forwarded-Proto": "https"})
+	body := w.Body.String()
+	if w.Code != http.StatusOK || !strings.Contains(body, `"https://example.com/v1"`) || !strings.Contains(body, `"openai/gpt-4.1-mini"`) {
+		t.Fatalf("status = %d, body = %s", w.Code, body)
+	}
+	if strings.Contains(body, key) || strings.Contains(body, "mock-small") {
+		t.Error("config must hold neither the key nor mock models")
+	}
+}
+
+func TestProviderMessage_SaysWhoseKeyFailed(t *testing.T) {
+	for status, want := range map[int]string{401: "Your own key is fine", 402: "out of credit", 400: "API key expired."} {
+		got := providerMessage(&provider.ProviderError{StatusCode: status, Type: "x", Message: "API key expired."})
+		if !strings.Contains(got, want) || (status == 400) != (got == want) {
+			t.Errorf("%d: %q, want %q", status, got, want)
+		}
+	}
+}
