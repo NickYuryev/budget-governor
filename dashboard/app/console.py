@@ -292,6 +292,7 @@ def build_router(console: Console, live: bool) -> APIRouter:
             f"export BG_API_KEY={agent['api_key']}",
             'export OPENCODE_CONFIG="$HOME/.config/opencode/budget-governor.json"',
             f'curl -fsS --create-dirs -o "$OPENCODE_CONFIG" -H "Authorization: Bearer $BG_API_KEY" {url}/v1/opencode.json',
+            f'bg-left() {{ curl -fsS -H "Authorization: Bearer $BG_API_KEY" "{url}/v1/me?format=text"; }}',
             "opencode",
         ])}
 

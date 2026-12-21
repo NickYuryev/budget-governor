@@ -86,11 +86,10 @@ built-in fake provider with realistic latency and real pricing math.
 ```bash
 git clone https://github.com/NickYuryev/budget-governor.git
 cd budget-governor
-cp .env.example .env
 ```
 
 ```bash
-make up      # start everything (Docker)
+make install ARGS=--simulate   # .env with random secrets, start (Docker), wait
 ```
 
 ```bash
@@ -103,9 +102,19 @@ Then open:
 |---|---|---|
 | Manager console | http://localhost:4000 | the password you set on first visit |
 | Demo team board | http://localhost:4000/demo | |
-| Grafana dashboards | http://localhost:3000 | `admin` / `admin` |
-| Alerts | http://localhost:9093 | |
-| Prometheus | http://localhost:9091 | |
+| Grafana dashboards (`make up-all`) | http://localhost:3000 | `admin` / `GF_ADMIN_PASSWORD` in `.env` |
+| Alerts (`make up-all`) | http://localhost:9093 | |
+| Prometheus (`make up-all`) | http://localhost:9091 | |
+
+`make up` starts the core: gateway, console, control plane, cost advisor,
+Postgres, Redis. `make up-all` (or `MONITORING=1 make up`) adds the
+`monitoring` profile: Prometheus, Alertmanager, Grafana, exporters and the
+reconciliation job. Budgets are enforced the same either way. Everything
+restarts with Docker until `make down`.
+
+Only the gateway (8080) and the console (4000) listen on your network.
+Postgres, Redis (password-protected), the control plane and the monitoring
+ports answer on 127.0.0.1 only.
 
 Other commands: `make seed` (demo data), `make smoke` (end-to-end check),
 `make bench` (load test), `make logs`, `make down`.
@@ -125,8 +134,9 @@ repo into every prompt.
   about a minute and everyone is blocked until tomorrow.
 
 By default it is simulated: the same model IDs and prices, answered by the
-mock provider, so it costs nothing. To run it on real models, put an
-OpenRouter key in `.env` and start with `OPENROUTER_SIMULATE=false make up`.
+mock provider, so it costs nothing. To run it on real models, run
+`make install` and give it your OpenRouter key (or put it in `.env` and start
+with `OPENROUTER_SIMULATE=false make up`).
 Live mode uses budgets of $0.002 per person and $0.008 for the team, and
 stops after `LIVE_MAX_CALLS` (40) real calls. One live run costs about $0.002.
 
@@ -134,23 +144,25 @@ stops after `LIVE_MAX_CALLS` (40) real calls. One live run costs about $0.002.
 
 ## Set it up for your team
 
-**1. Put your real key on the server** and start it:
+**1. Install and start it** on the laptop teammates will reach:
 
 ```bash
-# in .env
-ANTHROPIC_API_KEY=sk-ant-...
-OPENAI_API_KEY=sk-...        # optional
+make install    # asks for your OpenRouter key (hidden); --simulate to skip
 ```
 
-```bash
-make up
-```
+It writes `.env` with random passwords and tokens (re-running never replaces
+them), starts the stack, waits until it is healthy and prints the console
+URL and this machine's LAN address. Use that address (`http://<lan-ip>:8080`)
+as the gateway address in the console. For direct OpenAI or Anthropic models,
+add `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` to `.env` and run `make up`.
 
 **2. Create the team** at http://localhost:4000: a name, a budget for the
 whole event (or per day), and a manager password. Then **Add member** for each
 person and send them the four lines it shows. They paste those into a terminal
 and opencode starts on your gateway, next to whatever providers they already
-have.
+have. In that terminal `bg-left` prints what they have left, for example
+`You have $3.20 of $10.00 left (total). Team: $41.00 of $50.00 left (total).`
+(it calls `GET /v1/me?format=text`; without `format` it returns JSON).
 
 **3. Run it from the same page:** spend, calls left and status per person,
 updated every two seconds. Drag a cap and it applies to that person's next
@@ -176,7 +188,7 @@ python3 scripts/team.py add bob --total 25         # prints Bob's key + setup li
 | `team.py remove kyle` | Cut someone off (history is kept) |
 
 **4. Optional: Slack alerts.** Save a Slack incoming-webhook URL to
-`observability/alertmanager/slack_webhook` and run `make up` again.
+`observability/alertmanager/slack_webhook` and run `make up-all`.
 
 Full guide: **[docs/team-setup.md](docs/team-setup.md)**
 

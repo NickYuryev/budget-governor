@@ -118,6 +118,7 @@ async def test_member_lifecycle(env):
         await c.post("setup", json=SETUP)
         r = (await c.post("members", json={"name": "Priya", "cap_usd": 10})).json()
         assert "BG_API_KEY=member-key" in r["setup"] and "http://10.0.0.5:8080/v1/opencode.json" in r["setup"]
+        assert 'bg-left() { curl -fsS -H "Authorization: Bearer $BG_API_KEY" "http://10.0.0.5:8080/v1/me?format=text"; }' in r["setup"]
         assert (await c.post("members", json={"name": "Priya", "cap_usd": 10})).status_code == 409
         assert (await c.put("members/a1/cap", json={"cap_usd": 0})).status_code == 200
         assert up.budgets["a1"]["dollar_limit"] == 0

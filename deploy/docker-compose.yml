@@ -1,19 +1,26 @@
 name: budget-governor
 
 x-env: &common-env
-  POSTGRES_DSN: ${POSTGRES_DSN:-postgres://budget_governor:budget_governor@postgres:5432/budget_governor?sslmode=disable}
+  POSTGRES_DSN: postgres://${POSTGRES_USER:-budget_governor}:${POSTGRES_PASSWORD:?set by make install}@postgres:5432/${POSTGRES_DB:-budget_governor}?sslmode=disable
   REDIS_ADDR: ${REDIS_ADDR:-redis:6379}
+  REDIS_PASSWORD: ${REDIS_PASSWORD:?set by make install}
   ENVIRONMENT: ${ENVIRONMENT:-development}
+
+# Only the gateway (8080) and the console (4000) listen on the network, for
+# teammates; everything else answers on this machine only (127.0.0.1).
+# `make up` starts the core; the `monitoring` profile (make up-all) adds
+# reconciliation, exporters, Prometheus, Alertmanager and Grafana.
 
 services:
   postgres:
     image: postgres:16-alpine
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-budget_governor}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-budget_governor}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set by make install}
       POSTGRES_DB: ${POSTGRES_DB:-budget_governor}
+    restart: unless-stopped
     ports:
-      - "5432:5432"
+      - "127.0.0.1:${POSTGRES_HOST_PORT:-5432}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -25,9 +32,12 @@ services:
   redis:
     image: redis:7-alpine
     # Spend counters live here: save within a minute so a crash can't forget more.
-    command: ["redis-server", "--save", "60", "1"]
+    command: ["redis-server", "--save", "60", "1", "--requirepass", "${REDIS_PASSWORD:?set by make install}"]
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD:?set by make install}
+    restart: unless-stopped
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     volumes:
       - redisdata:/data
     healthcheck:
@@ -70,9 +80,10 @@ services:
       # Globs of OpenRouter models teams may use; priced from OpenRouter's live list.
       OPENROUTER_MODELS: ${OPENROUTER_MODELS:-*}
       REROUTE_TOOL_MODELS: ${REROUTE_TOOL_MODELS:-mistralai/mistral-small-3.2-24b-instruct}
+    restart: unless-stopped
     ports:
       - "8080:8080"
-      - "9090:9090"
+      - "127.0.0.1:9090:9090"
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:8080/healthz || exit 1"]
       interval: 5s
@@ -91,9 +102,10 @@ services:
       context: ../controlplane
     environment:
       <<: *common-env
-      PLATFORM_BOOTSTRAP_TOKEN: ${PLATFORM_BOOTSTRAP_TOKEN:-dev-only-change-me}
+      PLATFORM_BOOTSTRAP_TOKEN: ${PLATFORM_BOOTSTRAP_TOKEN:?set by make install}
+    restart: unless-stopped
     ports:
-      - "8081:8081"
+      - "127.0.0.1:8081:8081"
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8081/v1/health', timeout=3)"]
       interval: 5s
@@ -118,8 +130,12 @@ services:
       OPENAI_BASE_URL: ${OPENAI_BASE_URL:-https://api.openai.com/v1}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       ANTHROPIC_BASE_URL: ${ANTHROPIC_BASE_URL:-https://api.anthropic.com/v1}
+    # Core, not monitoring: over a cap it suggests the cheaper model or
+    # shorter reply the gateway retries with. Without it the gateway only
+    # rejects (agent calls still move to REROUTE_TOOL_MODELS).
+    restart: unless-stopped
     ports:
-      - "8082:8082"
+      - "127.0.0.1:8082:8082"
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8082/v1/health', timeout=3)"]
       interval: 5s
@@ -133,7 +149,7 @@ services:
     environment:
       CONTROLPLANE_URL: http://controlplane:8081
       GATEWAY_URL: http://gateway:8080
-      PLATFORM_BOOTSTRAP_TOKEN: ${PLATFORM_BOOTSTRAP_TOKEN:-dev-only-change-me}
+      PLATFORM_BOOTSTRAP_TOKEN: ${PLATFORM_BOOTSTRAP_TOKEN:?set by make install}
       OPENROUTER_SIMULATE: ${OPENROUTER_SIMULATE:-true}
       LIVE_MAX_CALLS: ${LIVE_MAX_CALLS:-40}
       # How often the gateway re-reads budgets: a new team waits this out.
@@ -141,6 +157,7 @@ services:
       DATA_DIR: /data
     volumes:
       - dashboarddata:/data
+    restart: unless-stopped
     ports:
       - "4000:3000"
     depends_on:
@@ -149,7 +166,11 @@ services:
       controlplane:
         condition: service_healthy
 
+  # Reports drift between gateway spend and provider bills; budgets are
+  # enforced without it, so it is optional.
   reconciliation:
+    profiles: [monitoring]
+    restart: unless-stopped
     build:
       context: ..
       dockerfile: reconciliation/Dockerfile
@@ -166,49 +187,60 @@ services:
 
   postgres-exporter:
     image: prometheuscommunity/postgres-exporter:v0.15.0
+    profiles: [monitoring]
+    restart: unless-stopped
     environment:
-      DATA_SOURCE_NAME: "postgresql://${POSTGRES_USER:-budget_governor}:${POSTGRES_PASSWORD:-budget_governor}@postgres:5432/${POSTGRES_DB:-budget_governor}?sslmode=disable"
+      DATA_SOURCE_NAME: "postgresql://${POSTGRES_USER:-budget_governor}:${POSTGRES_PASSWORD:?set by make install}@postgres:5432/${POSTGRES_DB:-budget_governor}?sslmode=disable"
     command:
       - "--extend.query-path=/etc/postgres_exporter/queries.yaml"
     volumes:
       - ../observability/prometheus/postgres_queries.yaml:/etc/postgres_exporter/queries.yaml:ro
     ports:
-      - "9187:9187"
+      - "127.0.0.1:9187:9187"
     depends_on:
       postgres:
         condition: service_healthy
 
   redis-exporter:
     image: oliver006/redis_exporter:v1.62.0
+    profiles: [monitoring]
+    restart: unless-stopped
     environment:
       REDIS_ADDR: "redis://redis:6379"
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?set by make install}
     ports:
-      - "9121:9121"
+      - "127.0.0.1:9121:9121"
     depends_on:
       redis:
         condition: service_healthy
 
   node-exporter:
     image: prom/node-exporter:v1.8.2
+    profiles: [monitoring]
+    restart: unless-stopped
     ports:
-      - "9100:9100"
+      - "127.0.0.1:9100:9100"
 
   alertmanager:
     image: prom/alertmanager:v0.27.0
+    profiles: [monitoring]
+    restart: unless-stopped
     command: ["--config.file=/etc/alertmanager/alertmanager.yml"]
     volumes:
       - ../observability/alertmanager:/etc/alertmanager:ro
     ports:
-      - "9093:9093"
+      - "127.0.0.1:9093:9093"
 
   prometheus:
     image: prom/prometheus:v2.55.1
+    profiles: [monitoring]
+    restart: unless-stopped
     volumes:
       - ../observability/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ../observability/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
       - promdata:/prometheus
     ports:
-      - "9091:9090"
+      - "127.0.0.1:9091:9090"
     depends_on:
       - gateway
       - controlplane
@@ -220,9 +252,11 @@ services:
 
   grafana:
     image: grafana/grafana:11.2.0
+    profiles: [monitoring]
+    restart: unless-stopped
     environment:
       GF_SECURITY_ADMIN_USER: admin
-      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GF_ADMIN_PASSWORD:?set by make install}
       GF_AUTH_ANONYMOUS_ENABLED: "true"
       GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
     volumes:
@@ -230,7 +264,7 @@ services:
       - ../observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
       - grafanadata:/var/lib/grafana
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     depends_on:
       - prometheus
 

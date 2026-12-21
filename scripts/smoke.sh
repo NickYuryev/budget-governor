@@ -26,10 +26,10 @@ for bin in docker curl jq python3; do
 done
 
 echo "=== 1. Bringing up the stack ==="
-docker compose -f deploy/docker-compose.yml up -d --build
+docker compose --env-file .env --profile monitoring -f deploy/docker-compose.yml up -d --build
 
 echo "=== 2. Applying migrations ==="
-docker compose -f deploy/docker-compose.yml run --rm migrate
+docker compose --env-file .env --profile monitoring -f deploy/docker-compose.yml run --rm migrate
 
 echo "=== 3. Seeding demo tenants/agents/budgets ==="
 python3 scripts/seed.py --controlplane-url "$CONTROLPLANE_URL"
@@ -65,7 +65,7 @@ done
 
 echo "=== 5. Verifying structured log emission ==="
 # grep without -q: an early exit would SIGPIPE `docker compose logs` and fail under pipefail.
-if docker compose -f deploy/docker-compose.yml logs gateway 2>/dev/null | grep '"decision":"allowed"' >/dev/null; then
+if docker compose --env-file .env --profile monitoring -f deploy/docker-compose.yml logs gateway 2>/dev/null | grep '"decision":"allowed"' >/dev/null; then
   pass "gateway emitted a structured log line with decision=allowed"
 else
   fail "no allowed-decision log line found in gateway logs"
@@ -114,7 +114,7 @@ fi
 echo "=== 10. Running reconciliation for the last hour ==="
 WINDOW_END=$(python3 -c "from datetime import datetime, timezone; print(datetime.now(timezone.utc).isoformat())")
 WINDOW_START=$(python3 -c "from datetime import datetime, timedelta, timezone; print((datetime.now(timezone.utc)-timedelta(hours=1)).isoformat())")
-RECON_OUTPUT=$(docker compose -f deploy/docker-compose.yml run --rm reconciliation \
+RECON_OUTPUT=$(docker compose --env-file .env --profile monitoring -f deploy/docker-compose.yml run --rm reconciliation \
   python job.py --window-start "$WINDOW_START" --window-end "$WINDOW_END" 2>&1 || true)
 echo "$RECON_OUTPUT"
 if echo "$RECON_OUTPUT" | grep -qi "reconciliation complete"; then

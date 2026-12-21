@@ -15,7 +15,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 GATEWAY_URL="${GATEWAY_URL:-http://localhost:8080}"
 CONTROLPLANE_URL="${CONTROLPLANE_URL:-http://localhost:8081}"
 PLATFORM_TOKEN="${PLATFORM_BOOTSTRAP_TOKEN:-dev-only-change-me}"
-COMPOSE="docker compose -f deploy/docker-compose.yml"
+COMPOSE="docker compose --env-file .env --profile monitoring -f deploy/docker-compose.yml"
 
 if [ -t 1 ]; then
   GRN=$'\033[32m' YLW=$'\033[33m' RED=$'\033[31m' BLD=$'\033[1m' RST=$'\033[0m'
@@ -162,7 +162,7 @@ cat <<EOF
 Done. The stack is still up:
   gateway        $GATEWAY_URL
   control plane  $CONTROLPLANE_URL
-  grafana        http://localhost:3000  (admin/admin)
+  grafana        http://localhost:3000  (admin / GF_ADMIN_PASSWORD in .env)
   prometheus     http://localhost:9091
 EOF
 

@@ -18,7 +18,8 @@ hackathon: `init hack --total 50`, then `add bob --total 10`.
 
 Env: CONTROLPLANE_URL (default http://localhost:8081), GATEWAY_URL (default
 http://localhost:8080; also printed in members' setup), BG_TENANT_ID and
-BG_ADMIN_KEY (printed by `init`), PLATFORM_BOOTSTRAP_TOKEN (for `init`).
+BG_ADMIN_KEY (printed by `init`), PLATFORM_BOOTSTRAP_TOKEN (for `init`; read
+from .env when unset).
 """
 
 from __future__ import annotations
@@ -31,6 +32,18 @@ from seed import request  # same stdlib HTTP helper the seed script uses
 
 CP = os.environ.get("CONTROLPLANE_URL", "http://localhost:8081")
 GATEWAY = os.environ.get("GATEWAY_URL", "http://localhost:8080")
+
+
+def bootstrap_token() -> str:
+    """PLATFORM_BOOTSTRAP_TOKEN from the environment, else from the .env make install wrote."""
+    if token := os.environ.get("PLATFORM_BOOTSTRAP_TOKEN"):
+        return token
+    env = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".env")
+    if os.path.exists(env):
+        for line in open(env):
+            if line.startswith("PLATFORM_BOOTSTRAP_TOKEN="):
+                return line.split("=", 1)[1].strip()
+    return "dev-only-change-me"
 
 
 def die(msg: str) -> None:
@@ -80,13 +93,15 @@ def print_setup(name: str, key: str) -> None:
     print(f"  export BG_API_KEY={key}")
     print('  export OPENCODE_CONFIG="$HOME/.config/opencode/budget-governor.json"')
     print(f'  curl -fsS --create-dirs -o "$OPENCODE_CONFIG" -H "Authorization: Bearer $BG_API_KEY" {GATEWAY}/v1/opencode.json')
+    print(f'  bg-left() {{ curl -fsS -H "Authorization: Bearer $BG_API_KEY" "{GATEWAY}/v1/me?format=text"; }}')
     print("  opencode    # then pick a Budget Governor model with /models")
+    print("\nIn that terminal, bg-left prints what they have left.")
     print("\nIt adds to their own opencode config. Other OpenAI-compatible clients:")
     print(f"base URL {GATEWAY}/v1, API key $BG_API_KEY. See docs/team-setup.md.")
 
 
 def cmd_init(args: argparse.Namespace) -> None:
-    platform = {"X-Platform-Token": os.environ.get("PLATFORM_BOOTSTRAP_TOKEN", "dev-only-change-me")}
+    platform = {"X-Platform-Token": bootstrap_token()}
     status, tenant = call("POST", "/v1/tenants", {"name": args.team}, headers=platform)
     if status != 201:
         die(f"creating team failed: {status} {tenant}")

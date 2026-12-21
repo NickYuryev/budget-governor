@@ -28,12 +28,25 @@ runs out first blocks the call.
 ## 1. Run the stack and put the real key on it
 
 ```bash
-cp .env.example .env      # set OPENROUTER_API_KEY (with OPENROUTER_SIMULATE=false), ANTHROPIC_API_KEY or OPENAI_API_KEY
-make up
+make install              # or: make install ARGS=--simulate (no key, no spend)
 ```
 
-Members never see this key. Change `PLATFORM_BOOTSTRAP_TOKEN` in `.env`
-before exposing the server to anyone.
+`scripts/install.sh` checks Docker is running, writes `.env` with random
+`POSTGRES_PASSWORD`, `REDIS_PASSWORD`, `PLATFORM_BOOTSTRAP_TOKEN` and
+`GF_ADMIN_PASSWORD`, asks for your OpenRouter key without echoing it (and
+then sets `OPENROUTER_SIMULATE=false`), runs `make up`, waits until the
+gateway and console answer, and prints the console URL and this machine's
+LAN address. Re-running it never replaces a secret already in `.env`. For
+`ANTHROPIC_API_KEY` or `OPENAI_API_KEY`, add them to `.env` and `make up`.
+
+Members never see the provider key. The stack restarts with Docker
+(`restart: unless-stopped`) until `make down`.
+
+What listens where: the gateway (8080) and the console (4000) on every
+interface, for teammates. Postgres, Redis, the control plane (8081), the
+advisor and all monitoring ports on 127.0.0.1 only. `make up` starts the
+core; `make up-all` adds the `monitoring` profile (Prometheus, Alertmanager,
+Grafana, exporters, reconciliation), which budgets don't depend on.
 
 ## 2. Create the team and its members
 
@@ -43,8 +56,9 @@ the machine: whoever submits it first sets the manager password.
 * **Budget:** a total for the whole event, which never resets, or an amount
   per day (UTC). Every member's cap works the same way.
 * **Gateway address:** what teammates' laptops use to reach this machine.
-  `localhost` only works on this one. On a Mac, `ipconfig getifaddr en0`
-  prints the address; use `http://<that>:8080`.
+  `localhost` only works on this one. `make install` prints it; otherwise
+  on a Mac `ipconfig getifaddr en0` (Linux: `hostname -I`) gives the
+  address; use `http://<that>:8080`.
 
 **Add member** gives each person a key and the lines to run. The key is shown
 once; **New key** replaces it.
@@ -97,7 +111,21 @@ download `GET /v1/opencode.json`, which lists the models the gateway can serve,
 to `~/.config/opencode/budget-governor.json` and point `OPENCODE_CONFIG` at
 it. opencode merges that with the member's own config, so their other providers
 stay. They pick a `budget-governor/...` model. To keep it for new terminals,
-add the two `export` lines to their shell profile.
+add the two `export` lines and the `bg-left` line to their shell profile.
+
+`bg-left` shows what they have left, from the same live counters the
+gateway enforces:
+
+```
+$ bg-left
+priya: You have $3.20 of $10.00 left (total). Team: $41.00 of $50.00 left (total).
+```
+
+It calls `GET /v1/me?format=text` with their key. Without `format=text`,
+`GET /v1/me` returns JSON: `name`, `agent_id`, `cap_usd`, `spent_usd`,
+`left_usd`, `period` (`total`, `daily` or `<n>s`), `window_seconds`, and
+`team` with the same fields for the team cap. A member with no cap of their
+own gets only `team`.
 Other agents built on OpenAI-compatible clients (the AI SDK, LangChain,
 aider, Continue, ...) are set up the same way: base URL plus key.
 
@@ -145,13 +173,14 @@ gateway still re-reads within `BUDGET_CACHE_TTL_SECONDS` (budgets) and
 `AUTH_CACHE_TTL_SECONDS` (keys). Removed members keep their
 spend history.
 
-Grafana (http://localhost:3000) has the charts.
+Grafana (http://localhost:3000, after `make up-all`; user `admin`, password
+`GF_ADMIN_PASSWORD` in `.env`) has the charts.
 
 ## 5. Get alerted in Slack
 
 Create a Slack incoming webhook and save its URL to
 `observability/alertmanager/slack_webhook` (gitignored), then
-`make up` again. You will get `MemberNearDailyCap` when anyone (or the team
+`make up-all` again. You will get `MemberNearDailyCap` when anyone (or the team
 as a whole) passes 80% of their daily cap, plus the existing burn-rate,
 drift and gateway-health alerts. Without the file, alerts still show at
 http://localhost:9093.

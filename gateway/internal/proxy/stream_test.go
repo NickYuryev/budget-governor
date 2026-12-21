@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -136,4 +137,46 @@ func (h *hangUp) Write(b []byte) (int, error) {
 		h.onWrite()
 	}
 	return h.ResponseRecorder.Write(b)
+}
+
+func TestMe_ShowsOwnAndTeamLeft(t *testing.T) {
+	env := setupTestEnv(t, "http://127.0.0.1:1")
+	env.configCache.Seed("tenant-me", "", "", budget.Limits{DollarLimit: 50})
+	env.configCache.Seed("tenant-me", "ann", "", budget.Limits{DollarLimit: 5, WindowSeconds: 86400})
+	key := issueAgentKey(t, env.sqlMock, "tenant-me", "agent", "ann")
+	w := doRequest(env.router, http.MethodPost, "/v1/chat/completions", key, ClientChatRequest{
+		Model: "gpt-4o", MaxTokens: 100, Messages: []ClientMessage{{Role: "user", Content: "hi"}},
+	}, nil)
+	var call struct {
+		CostUSD float64 `json:"cost_usd"`
+	}
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &call) != nil || call.CostUSD <= 0 {
+		t.Fatalf("call: %d %s", w.Code, w.Body.String())
+	}
+
+	w = doRequest(env.router, http.MethodGet, "/v1/me", key, nil, nil)
+	var me struct {
+		Cap    float64 `json:"cap_usd"`
+		Spent  float64 `json:"spent_usd"`
+		Left   float64 `json:"left_usd"`
+		Period string  `json:"period"`
+		Team   struct {
+			Left float64 `json:"left_usd"`
+		} `json:"team"`
+	}
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &me) != nil {
+		t.Fatalf("status = %d, body = %s", w.Code, w.Body.String())
+	}
+	if me.Cap != 5 || me.Period != "daily" || math.Abs(me.Spent-call.CostUSD) > 1e-9 || math.Abs(me.Left-(5-call.CostUSD)) > 1e-9 || math.Abs(me.Team.Left-(50-call.CostUSD)) > 1e-9 {
+		t.Errorf("me = %s, want cap 5 daily, spent %v", w.Body.String(), call.CostUSD)
+	}
+
+	w = doRequest(env.router, http.MethodGet, "/v1/me?format=text", key, nil, nil)
+	want := fmt.Sprintf("You have $%.2f of $5.00 left (daily). Team: $%.2f of $50.00 left (total).\n", 5-call.CostUSD, 50-call.CostUSD)
+	if w.Code != http.StatusOK || w.Body.String() != want {
+		t.Errorf("text = %q, want %q", w.Body.String(), want)
+	}
+	if w := doRequest(env.router, http.MethodGet, "/v1/me", "", nil, nil); w.Code != http.StatusUnauthorized {
+		t.Errorf("without a key: status = %d, want 401", w.Code)
+	}
 }

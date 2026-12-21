@@ -61,6 +61,7 @@ func (h *Handler) RegisterRoutes(r gin.IRouter) {
 	r.GET("/v1/models", h.authMiddleware(auth.ScopeAgent, auth.ScopeAdmin), h.ListModels)
 	r.GET("/v1/opencode.json", h.authMiddleware(auth.ScopeAgent, auth.ScopeAdmin), h.OpencodeConfig)
 	r.GET("/v1/budgets", h.authMiddleware(auth.ScopeAdmin), h.ListBudgets)
+	r.GET("/v1/me", h.authMiddleware(auth.ScopeAgent, auth.ScopeAdmin), h.Me)
 }
 
 // authMiddleware validates the Authorization header and enforces that
@@ -615,14 +616,103 @@ func (h *Handler) ListBudgets(c *gin.Context) {
 		if ref.Limits.DollarLimit <= 0 {
 			continue
 		}
-		// A zero-cost check reads the bucket with the enforcement script
-		// itself, so window resets and refills are applied the same way.
-		d, err := h.Enforcer.CheckAndDecrement(c.Request.Context(), []budget.BucketRef{ref}, 0, 0)
+		left, err := h.leftUSD(c.Request.Context(), ref)
 		if err != nil {
 			c.JSON(http.StatusServiceUnavailable, ErrorResponse{}.withMessage("budget backend unavailable", "budget_backend_unavailable"))
 			return
 		}
-		out = append(out, item{AgentID: agentID, LimitUSD: ref.Limits.DollarLimit, SpentUSD: ref.Limits.DollarLimit - d.RemainingUSD, WindowSeconds: ref.Limits.WindowSeconds})
+		out = append(out, item{AgentID: agentID, LimitUSD: ref.Limits.DollarLimit, SpentUSD: ref.Limits.DollarLimit - left, WindowSeconds: ref.Limits.WindowSeconds})
 	}
 	c.JSON(http.StatusOK, gin.H{"data": out})
+}
+
+// leftUSD reads what a bucket has left. A zero-cost check reads it with the
+// enforcement script itself, so window resets and refills apply the same way.
+func (h *Handler) leftUSD(ctx context.Context, ref budget.BucketRef) (float64, error) {
+	d, err := h.Enforcer.CheckAndDecrement(ctx, []budget.BucketRef{ref}, 0, 0)
+	return d.RemainingUSD, err
+}
+
+// meBudget is one dollar cap as GET /v1/me reports it.
+type meBudget struct {
+	CapUSD        float64 `json:"cap_usd"`
+	SpentUSD      float64 `json:"spent_usd"`
+	LeftUSD       float64 `json:"left_usd"`
+	Period        string  `json:"period"`         // "total", "daily" or "<n>s"
+	WindowSeconds int64   `json:"window_seconds"` // 0: never resets
+}
+
+// Me answers GET /v1/me with the caller's own cap and the team's, from the
+// same live buckets GET /v1/budgets reads, so members can see what is left.
+// ?format=text returns one human-readable line.
+func (h *Handler) Me(c *gin.Context) {
+	id := identityFrom(c)
+	refs := h.ConfigCache.TenantRefs(id.TenantID)
+	read := func(ref budget.BucketRef, ok bool) (*meBudget, error) {
+		if !ok || ref.Limits.DollarLimit <= 0 {
+			return nil, nil
+		}
+		left, err := h.leftUSD(c.Request.Context(), ref)
+		if err != nil {
+			return nil, err
+		}
+		left = max(0, left)
+		l := ref.Limits
+		period := "total"
+		if l.WindowSeconds == 86400 {
+			period = "daily"
+		} else if l.WindowSeconds > 0 {
+			period = fmt.Sprintf("%ds", l.WindowSeconds)
+		}
+		return &meBudget{CapUSD: l.DollarLimit, SpentUSD: l.DollarLimit - left, LeftUSD: left, Period: period, WindowSeconds: l.WindowSeconds}, nil
+	}
+	var mine, team *meBudget
+	var err error
+	if id.AgentID != "" {
+		ref, ok := refs[id.AgentID]
+		mine, err = read(ref, ok)
+	}
+	if err == nil {
+		ref, ok := refs[""]
+		team, err = read(ref, ok)
+	}
+	if err != nil {
+		c.JSON(http.StatusServiceUnavailable, ErrorResponse{}.withMessage("budget backend unavailable", "budget_backend_unavailable"))
+		return
+	}
+	name := h.agentName(c.Request.Context(), id.AgentID)
+
+	if c.Query("format") == "text" {
+		var b strings.Builder
+		if name != "" {
+			b.WriteString(name + ": ")
+		}
+		if mine != nil {
+			fmt.Fprintf(&b, "You have $%.2f of $%.2f left (%s).", mine.LeftUSD, mine.CapUSD, mine.Period)
+		} else {
+			b.WriteString("No personal cap.")
+		}
+		if team != nil {
+			fmt.Fprintf(&b, " Team: $%.2f of $%.2f left (%s).", team.LeftUSD, team.CapUSD, team.Period)
+		}
+		c.String(http.StatusOK, b.String()+"\n")
+		return
+	}
+	resp := gin.H{"agent_id": id.AgentID, "name": name, "team": team}
+	if mine != nil {
+		resp["cap_usd"], resp["spent_usd"], resp["left_usd"], resp["period"], resp["window_seconds"] = mine.CapUSD, mine.SpentUSD, mine.LeftUSD, mine.Period, mine.WindowSeconds
+	}
+	c.JSON(http.StatusOK, resp)
+}
+
+// agentName looks up a member's name; best-effort, "" when unknown.
+func (h *Handler) agentName(ctx context.Context, agentID string) string {
+	if h.DB == nil || agentID == "" {
+		return ""
+	}
+	ctx, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	var name string
+	_ = h.DB.QueryRowContext(ctx, `SELECT name FROM agents WHERE id = $1`, agentID).Scan(&name)
+	return name
 }
