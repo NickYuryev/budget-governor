@@ -10,10 +10,15 @@ from fastapi import FastAPI
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # repo root, for providers/
 
-from app.console import Console, build_router, hours_left, member_status, reset_password  # noqa: E402
+import hashlib  # noqa: E402
+import hmac  # noqa: E402
+import subprocess  # noqa: E402
+
+from app.console import Console, build_join_router, build_router, hours_left, join_script, member_status, reset_password  # noqa: E402
 
 NOW = datetime(2026, 12, 18, 12, 0, tzinfo=timezone.utc)
-SETUP = {"team": "Hack", "password": "correct horse", "budget_usd": 50, "period": "total", "gateway_url": "http://10.0.0.5:8080"}
+CODE = hmac.new(b"boot", b"console-setup", hashlib.sha256).hexdigest()[:32]
+SETUP = {"team": "Hack", "password": "correct horse", "budget_usd": 50, "period": "total", "gateway_url": "http://10.0.0.5:8080", "setup_code": CODE}
 
 
 def call(minutes_ago: float, cost: float = 0.01, decision: str = "allowed", reason: str = "", agent: str = "a1") -> dict:
@@ -65,7 +70,9 @@ def env(tmp_path):
 
     def client(console=None):
         app = FastAPI()
-        app.include_router(build_router(console or make(), live=False))
+        console = console or make()
+        app.include_router(build_router(console, live=False))
+        app.include_router(build_join_router(console, Path(__file__).resolve().parents[1] / "static"))
         return httpx.AsyncClient(transport=httpx.ASGITransport(app), base_url="http://console/api/console/")
 
     return up, client, tmp_path
@@ -118,7 +125,7 @@ async def test_member_lifecycle(env):
         await c.post("setup", json=SETUP)
         r = (await c.post("members", json={"name": "Priya", "cap_usd": 10})).json()
         assert "BG_API_KEY=member-key" in r["setup"] and "http://10.0.0.5:8080/v1/opencode.json" in r["setup"]
-        assert 'bg-left() { curl -fsS -H "Authorization: Bearer $BG_API_KEY" "http://10.0.0.5:8080/v1/me?format=text"; }' in r["setup"]
+        assert """alias bg-left='curl -sS -H "Authorization: Bearer $BG_API_KEY" "http://10.0.0.5:8080/v1/me?format=text"; echo'""" in r["setup"]
         assert (await c.post("members", json={"name": "Priya", "cap_usd": 10})).status_code == 409
         assert (await c.put("members/a1/cap", json={"cap_usd": 0})).status_code == 200
         assert up.budgets["a1"]["dollar_limit"] == 0
@@ -163,3 +170,59 @@ def test_hours_left_uses_the_last_hour_only():
     assert hours_left(10, [call(0, 1), call(30, 1), call(90, 100)], NOW) == pytest.approx(2.5)  # $2 in 30 min
     assert hours_left(10, [call(0, 1), call(2, 1)], NOW) is None  # too little to go by
     assert hours_left(10, [], NOW) is None
+
+
+async def test_only_the_installer_link_can_create_the_team(env):
+    _, client, _ = env
+    async with client() as c:
+        assert (await c.post("setup", json={**SETUP, "setup_code": "guess"})).status_code == 403
+        assert (await c.post("setup", json={**SETUP, "gateway_url": "http://x'; rm -rf ~;'"})).status_code == 422
+        assert (await c.post("setup", json=SETUP)).status_code == 200
+
+
+async def test_an_invite_works_once_and_only_for_its_member(env):
+    up, client, _ = env
+    async with client() as c:
+        await c.post("setup", json=SETUP)
+        r = (await c.post("members", json={"name": "Priya", "cap_usd": 10})).json()
+        assert "member-key" not in str({k: v for k, v in r.items() if k != "setup"})  # the link, not the key
+        code = r["invite_url"].rsplit("/", 1)[1]
+        assert r["command"] == f"curl -fsS http://10.0.0.5:8080/join/{code}.sh | sh"
+        for _ in range(2):  # chat apps fetch links for previews: looking must not use it up
+            info = (await c.get(f"invites/{code}")).json()
+            assert info["name"] == "Priya" and info["cap_usd"] == 10 and info["team"] == "Hack"
+        script = (await c.get(f"http://console/join/{code}.sh")).text
+        assert "BG_API_KEY='member-key'" in script and "BG_URL='http://10.0.0.5:8080'" in script
+        again = (await c.get(f"http://console/join/{code}.sh")).text
+        assert "used or has expired" in again and "member-key" not in again
+        assert (await c.get(f"invites/{code}")).status_code == 404
+
+        new = (await c.post("members/a1/rotate")).json()  # a new key drops the old link
+        old = new["invite_url"].rsplit("/", 1)[1]
+        await c.post("members/a1/rotate")
+        assert "used or has expired" in (await c.get(f"http://console/join/{old}.sh")).text
+        assert (await c.get("http://console/join/whatever")).status_code == 200  # the page itself
+
+
+def test_join_script_is_valid_sh():
+    script = join_script("http://10.0.0.5:8080", "bg_live_abc-123")
+    assert subprocess.run(["sh", "-n"], input=script, text=True).returncode == 0
+
+
+async def test_the_budget_closes_at_the_events_end(env):
+    up, client, _ = env
+    console_obj = Console("http://cp", "http://gw", "boot", env[2], httpx.AsyncClient(transport=httpx.MockTransport(up)))
+    async with client(console_obj) as c:
+        past = (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat()
+        assert (await c.post("setup", json={**SETUP, "ends_at": past})).status_code == 422
+        soon = datetime.now(timezone.utc) + timedelta(hours=1)
+        assert (await c.post("setup", json={**SETUP, "ends_at": soon.isoformat()})).status_code == 200
+        await console_obj.close_if_due()
+        assert up.budgets[None]["dollar_limit"] == 50  # not yet
+        await console_obj.close_if_due(soon + timedelta(seconds=1))
+        assert up.budgets[None]["dollar_limit"] == 0
+        s = (await c.get("state")).json()
+        assert s["closed"] and s["budget_usd"] == 50
+        # Reopening: clear the end time and save the budget again.
+        await c.put("team", json={"budget_usd": 50, "period": "total", "gateway_url": "http://10.0.0.5:8080"})
+        assert up.budgets[None]["dollar_limit"] == 50 and not (await c.get("state")).json()["closed"]

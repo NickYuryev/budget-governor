@@ -3,6 +3,7 @@ runs their agents through the gateway, and shows where the gateway stepped in.""
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import os
 import time
 from pathlib import Path
@@ -15,7 +16,7 @@ from pydantic import BaseModel
 
 from providers.pricing import PRICING_TABLE
 
-from .console import Console, build_router
+from .console import Console, build_join_router, build_router
 from .simulator import Simulator
 from .team import BUDGET, MEMBERS, PREMIUM, STANDARD, Team
 
@@ -27,12 +28,20 @@ LIVE = os.environ.get("OPENROUTER_SIMULATE", "true") == "false"
 BUDGET_SETTLE_S = 1.0
 STATIC = Path(__file__).resolve().parent.parent / "static"
 
-app = FastAPI(title="budget-governor dashboard")
+@contextlib.asynccontextmanager
+async def lifespan(_: FastAPI):
+    task = asyncio.create_task(console.watch())  # closes the budget at the event's end
+    yield
+    task.cancel()
+
+
+app = FastAPI(title="budget-governor dashboard", lifespan=lifespan)
 team = Team(CONTROLPLANE_URL, os.environ.get("PLATFORM_BOOTSTRAP_TOKEN", ""), os.environ.get("DATA_DIR", "/data"))
 sim = Simulator(GATEWAY_URL, live=LIVE, live_max_calls=int(os.environ.get("LIVE_MAX_CALLS", "40")))
 http = httpx.AsyncClient(timeout=15)
 console = Console(CONTROLPLANE_URL, GATEWAY_URL, os.environ.get("PLATFORM_BOOTSTRAP_TOKEN", ""), os.environ.get("DATA_DIR", "/data"), http)
 app.include_router(build_router(console, LIVE))
+app.include_router(build_join_router(console, STATIC))
 starting = asyncio.Lock()
 live_at: float = 0.0  # when the newest team's budgets are live in the gateway
 

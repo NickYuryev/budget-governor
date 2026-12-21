@@ -49,6 +49,7 @@ func TestBlockedMessage(t *testing.T) {
 		"Not enough left in your $0.50 cap ($0.00 left). It resets at 00:00 UTC.": {DollarLimit: 0.5, WindowSeconds: 86400},
 		"It does not reset.":    {DollarLimit: 200},
 		"It refills gradually.": {DollarLimit: 25, RefillUSDPerSec: 0.001},
+		"your cap is $0.":       {DollarLimit: 1e-9},
 	}
 	for want, l := range cases {
 		if got := blockedMessage(refs(l), d, now); !strings.Contains(got, want) {

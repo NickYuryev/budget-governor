@@ -64,13 +64,38 @@ elif [ -z "$(get OPENROUTER_API_KEY)" ]; then
   fi
 fi
 
+# The address teammates use: Tailscale HTTPS when this machine is on a
+# tailnet (only people you invite can reach it), else the LAN address.
+case "$(uname -s)" in
+  Darwin) ip="$(ipconfig getifaddr en0 2>/dev/null || ipconfig getifaddr en1 2>/dev/null || true)" ;;
+  *) ip="$(hostname -I 2>/dev/null | awk '{print $1}')" ;;
+esac
+ts_name=""
+if command -v tailscale >/dev/null 2>&1 && tailscale status >/dev/null 2>&1; then
+  ts_name="$(tailscale status --json 2>/dev/null | python3 -c 'import json, sys; print(json.load(sys.stdin)["Self"]["DNSName"].rstrip("."))' 2>/dev/null || true)"
+fi
+use_ts=0
+if [ -n "$ts_name" ]; then
+  answer=y
+  if [ -t 0 ]; then
+    printf "Serve it on https://%s over Tailscale? Only your tailnet can reach it. [Y/n] " "$ts_name"
+    read -r answer || answer=y
+  fi
+  case "$answer" in [nN]*) ;; *) use_ts=1 ;; esac
+fi
+if [ "$use_ts" = 1 ]; then
+  set_var PUBLIC_URL "https://$ts_name"
+elif [ -n "$ip" ]; then
+  set_var PUBLIC_URL "http://$ip:${TEAM_PORT:-8080}"
+fi
+
 make up
 
 printf "Waiting for the gateway and console"
 ok=0
 for _ in $(seq 1 90); do
   if curl -fsS -o /dev/null http://localhost:8080/healthz 2>/dev/null &&
-    curl -fsS -o /dev/null http://localhost:4000/ 2>/dev/null; then
+    curl -fsS -o /dev/null http://localhost:8080/ 2>/dev/null; then
     ok=1
     break
   fi
@@ -83,17 +108,19 @@ if [ "$ok" != 1 ]; then
   exit 1
 fi
 
-case "$(uname -s)" in
-  Darwin) ip="$(ipconfig getifaddr en0 2>/dev/null || ipconfig getifaddr en1 2>/dev/null || true)" ;;
-  *) ip="$(hostname -I 2>/dev/null | awk '{print $1}')" ;;
-esac
+if [ "$use_ts" = 1 ]; then
+  tailscale serve --bg http://localhost:8080 >/dev/null
+fi
 
 echo
 echo "Budget Governor is running. It restarts with Docker; make down stops it."
-echo "  Console (open on this computer): http://localhost:4000"
-if [ -n "$ip" ]; then
-  echo "  Gateway address for teammates:   http://$ip:8080"
-  echo "Enter that gateway address in the console so members' setup lines use it."
-else
-  echo "  Couldn't find this machine's LAN address; teammates need http://<your-ip>:8080"
+echo "  Team address: $(get PUBLIC_URL)"
+echo "  Create your team (this link only works on this computer):"
+echo "    $(make -s setup-link)"
+if [ "$use_ts" != 1 ]; then
+  echo "  Teammates must be on this network. Anyone on it can reach the address;"
+  echo "  with Tailscale only people you invite can: https://tailscale.com/download"
+fi
+if [ "$(uname -s)" = Darwin ]; then
+  echo "  Keep this Mac awake during the event: caffeinate -dims (in its own terminal)"
 fi

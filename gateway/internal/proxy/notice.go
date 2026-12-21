@@ -62,6 +62,12 @@ func blockedMessage(refs []budget.BucketRef, d budget.Decision, now time.Time) s
 		budget.ScopeTenant: "your team's",
 		budget.ScopeTask:   "this task's",
 	}[ref.Scope]
+	if l.DollarLimit > 0 && l.DollarLimit < 0.000001 { // a $0 cap (see configcache): closed, not used up
+		if ref.Scope == budget.ScopeTenant {
+			return "Budget Governor: your team's budget is closed. Ask your team admin if it should be open."
+		}
+		return "Budget Governor: " + whose + " cap is $0. Ask your team admin to raise it."
+	}
 	who := "Not enough left in " + whose + " " + limit + " cap (" + left + " left)"
 	var when string
 	switch {

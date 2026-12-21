@@ -1,0 +1,21 @@
+# The team's one address: the gateway under /v1, the console everywhere else.
+# Tailscale (tailscale serve) or a load balancer may sit in front and add
+# HTTPS; their X-Forwarded-Proto is kept so links say https.
+{
+	admin off
+	servers {
+		trusted_proxies static private_ranges
+	}
+}
+
+:80 {
+	@gateway path /v1/* /healthz
+	handle @gateway {
+		reverse_proxy gateway:8080 {
+			flush_interval -1
+		}
+	}
+	handle {
+		reverse_proxy dashboard:3000
+	}
+}

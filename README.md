@@ -100,8 +100,8 @@ Then open:
 
 | What | URL | Login |
 |---|---|---|
-| Manager console | http://localhost:4000 | the password you set on first visit |
-| Demo team board | http://localhost:4000/demo | |
+| Manager console | the setup link `make install` prints, then http://localhost:8080 | the password you set on first visit |
+| Demo team board | http://localhost:8080/demo | |
 | Grafana dashboards (`make up-all`) | http://localhost:3000 | `admin` / `GF_ADMIN_PASSWORD` in `.env` |
 | Alerts (`make up-all`) | http://localhost:9093 | |
 | Prometheus (`make up-all`) | http://localhost:9091 | |
@@ -112,16 +112,17 @@ Postgres, Redis. `make up-all` (or `MONITORING=1 make up`) adds the
 reconciliation job. Budgets are enforced the same either way. Everything
 restarts with Docker until `make down`.
 
-Only the gateway (8080) and the console (4000) listen on your network.
-Postgres, Redis (password-protected), the control plane and the monitoring
-ports answer on 127.0.0.1 only.
+Only one port listens on your network: 8080, a small Caddy proxy that sends
+`/v1/*` to the gateway and everything else to the console. Postgres, Redis
+(password-protected), the control plane and the monitoring ports answer on
+127.0.0.1 only.
 
 Other commands: `make seed` (demo data), `make smoke` (end-to-end check),
 `make bench` (load test), `make logs`, `make down`.
 
 ### Watch one person drain a shared account
 
-The demo board at http://localhost:4000/demo runs four people's agents
+The demo board at http://localhost:8080/demo runs four people's agents
 through the gateway on one OpenRouter account: Priya (code review on
 `gpt-4.1-mini`), Sam (research on `mistral-small-3.2`), Jonas (ticket triage
 on `mistral-nemo`) and Max. Press **Start run**, then **Token spike: Max**: Max starts pasting a whole
@@ -151,16 +152,23 @@ make install    # asks for your OpenRouter key (hidden); --simulate to skip
 ```
 
 It writes `.env` with random passwords and tokens (re-running never replaces
-them), starts the stack, waits until it is healthy and prints the console
-URL and this machine's LAN address. Use that address (`http://<lan-ip>:8080`)
-as the gateway address in the console. For direct OpenAI or Anthropic models,
-add `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` to `.env` and run `make up`.
+them), starts the stack, waits until it is healthy and prints the team
+address and a setup link. If this machine is signed in to
+[Tailscale](https://tailscale.com/download), it offers to serve the team on
+`https://<machine>.<tailnet>.ts.net`, which only people on your tailnet can
+reach. Otherwise teammates use `http://<lan-ip>:8080` on the same network.
+For direct OpenAI or Anthropic models, add `OPENAI_API_KEY` /
+`ANTHROPIC_API_KEY` to `.env` and run `make up`.
 
-**2. Create the team** at http://localhost:4000: a name, a budget for the
-whole event (or per day), and a manager password. Then **Add member** for each
-person and send them the four lines it shows. They paste those into a terminal
-and opencode starts on your gateway, next to whatever providers they already
-have. In that terminal `bg-left` prints what they have left, for example
+**2. Create the team** by opening the setup link on this machine (lost it?
+`make setup-link`). Only that link can create the team. Set a name, a budget
+for the whole event (or per day), an optional end time after which every
+call is refused, and a manager password. Then **Add member** for each person
+and send them the invite link it shows. The link works once, for 24 hours,
+and shows one command:
+`curl -fsS <team address>/join/<code>.sh | sh`. That saves their key for
+every new terminal, points opencode at the gateway next to their own
+providers, and checks the connection. `bg-left` prints what they have left, for example
 `You have $3.20 of $10.00 left (total). Team: $41.00 of $50.00 left (total).`
 (it calls `GET /v1/me?format=text`; without `format` it returns JSON).
 

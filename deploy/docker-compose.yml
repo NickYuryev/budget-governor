@@ -82,7 +82,7 @@ services:
       REROUTE_TOOL_MODELS: ${REROUTE_TOOL_MODELS:-mistralai/mistral-small-3.2-24b-instruct}
     restart: unless-stopped
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8090:8080"
       - "127.0.0.1:9090:9090"
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:8080/healthz || exit 1"]
@@ -155,16 +155,31 @@ services:
       # How often the gateway re-reads budgets: a new team waits this out.
       BUDGET_CACHE_TTL_SECONDS: ${BUDGET_CACHE_TTL_SECONDS:-5}
       DATA_DIR: /data
+      # The team's address, suggested when the team is created (make install sets it).
+      PUBLIC_URL: ${PUBLIC_URL:-}
     volumes:
       - dashboarddata:/data
     restart: unless-stopped
     ports:
-      - "4000:3000"
+      - "127.0.0.1:4000:3000"
     depends_on:
       gateway:
         condition: service_healthy
       controlplane:
         condition: service_healthy
+
+  # The only port other machines can reach: console and gateway on one
+  # address, http://<this machine>:8080 (or HTTPS via tailscale serve).
+  edge:
+    image: caddy:2.10-alpine
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+    restart: unless-stopped
+    ports:
+      - "${TEAM_PORT:-8080}:80"
+    depends_on:
+      - gateway
+      - dashboard
 
   # Reports drift between gateway spend and provider bills; budgets are
   # enforced without it, so it is optional.

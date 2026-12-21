@@ -27,8 +27,14 @@
   <main>
     <noscript><div class="wrap notice">The console needs JavaScript.</div></noscript>
 
+    <div class="wrap gate" id="setup-locked" hidden>
+      <h1>Finish setup on the host</h1>
+      <p>Open the setup link that <code>make install</code> printed, on the computer that runs Budget Governor. Lost it? Run <code>make setup-link</code> there.</p>
+    </div>
+
     <form class="wrap gate" id="setup" hidden>
       <h1>Create your team</h1>
+      <input type="hidden" name="setup_code">
       <label>Team name <input name="team" required maxlength="80" autocomplete="organization"></label>
       <label>Team budget, USD <input name="budget_usd" type="number" min="0.01" step="any" required inputmode="decimal" value="50"></label>
       <fieldset>
@@ -36,8 +42,10 @@
         <label class="radio"><input type="radio" name="period" value="total" checked> Is a total for the whole event</label>
         <label class="radio"><input type="radio" name="period" value="daily"> Resets every day at 00:00 UTC</label>
       </fieldset>
-      <label>Gateway address for teammates <input name="gateway_url" type="url" required pattern="https?://[^\s\/]+"></label>
-      <p class="hint" data-localhost hidden>Only this computer can reach localhost. For other laptops, use this computer’s network address, such as http://192.168.1.20:8080.</p>
+      <label>Event ends, your time (optional) <input name="ends_at" type="datetime-local"></label>
+      <p class="hint">At this time every call is refused, so nothing is spent after the event.</p>
+      <label>Team address <input name="gateway_url" type="url" required pattern="https?://[A-Za-z0-9.\-]+(:[0-9]{1,5})?" title="Like http://192.168.1.20:8080, without a path"></label>
+      <p class="hint" data-localhost hidden>Only this computer can reach localhost. Teammates need this computer’s network or Tailscale address, such as http://192.168.1.20:8080.</p>
       <label>Manager password <input name="password" type="password" minlength="8" required autocomplete="new-password"></label>
       <p class="form-error" role="alert"></p>
       <button class="btn btn--primary">Create team</button>
@@ -63,6 +71,7 @@
           <div class="meter" id="meter" role="img"><span class="meter__part meter__part--max" id="meter-fill"></span></div>
           <dl class="legend">
             <div><dt>Left</dt><dd id="left"></dd></div>
+            <div id="ends-row" hidden><dt id="ends-label">Ends</dt><dd id="ends"></dd></div>
             <div id="pace-row" hidden><dt>At the last hour’s pace, lasts</dt><dd id="pace"></dd></div>
             <div><dt>Member caps add up to</dt><dd id="allotted"></dd></div>
           </dl>
@@ -110,10 +119,19 @@
 
   <dialog id="key-dialog" aria-labelledby="key-title">
     <h2 id="key-title"></h2>
-    <p>Send them these lines to run in a terminal. The key won’t be shown again. Afterwards, <code>bg-left</code> shows what they have left.</p>
-    <pre id="key-lines" tabindex="0"></pre>
-    <p class="hint" data-localhost hidden>This address only works on this computer. Change it in Budget settings, then issue a new key.</p>
-    <div class="dialog__actions"><button type="button" class="btn btn--quiet" data-close>Done</button><button type="button" class="btn btn--primary" id="copy">Copy</button></div>
+    <p>Send them this link. It works once and expires in 24 hours. It shows them one command that sets up opencode.</p>
+    <div class="copy-row"><input id="invite-url" readonly aria-label="Invite link"><button type="button" class="btn btn--primary" data-copy="invite-url">Copy link</button></div>
+    <p class="hint" data-localhost hidden>This address only works on this computer. Change the team address in Budget settings, then issue a new key.</p>
+    <details>
+      <summary>Setting them up yourself? The command from the link</summary>
+      <div class="copy-row"><input id="invite-command" readonly aria-label="Setup command"><button type="button" class="btn" data-copy="invite-command">Copy</button></div>
+    </details>
+    <details>
+      <summary>Windows, fish, or another tool: the key and settings</summary>
+      <pre id="key-lines" tabindex="0"></pre>
+      <button type="button" class="btn" data-copy="key-lines">Copy</button>
+    </details>
+    <div class="dialog__actions"><button type="button" class="btn btn--quiet" data-close>Done</button></div>
   </dialog>
 
   <dialog id="settings-dialog" aria-labelledby="settings-title">
@@ -126,8 +144,10 @@
         <label class="radio"><input type="radio" name="period" value="daily"> Reset every day at 00:00 UTC</label>
       </fieldset>
       <p class="hint" id="period-hint" hidden></p>
-      <label>Gateway address for teammates <input name="gateway_url" type="url" required pattern="https?://[^\s\/]+"></label>
-      <p class="hint" data-localhost hidden>Only this computer can reach localhost. For other laptops, use this computer’s network address, such as http://192.168.1.20:8080.</p>
+      <label>Event ends, your time (optional) <input name="ends_at" type="datetime-local"></label>
+      <p class="hint">Clear it and save to reopen a closed budget.</p>
+      <label>Team address <input name="gateway_url" type="url" required pattern="https?://[A-Za-z0-9.\-]+(:[0-9]{1,5})?" title="Like http://192.168.1.20:8080, without a path"></label>
+      <p class="hint" data-localhost hidden>Only this computer can reach localhost. Teammates need this computer’s network or Tailscale address, such as http://192.168.1.20:8080.</p>
       <p class="form-error" role="alert"></p>
       <div class="dialog__actions"><button type="button" class="btn btn--quiet" data-close>Cancel</button><button class="btn btn--primary">Save</button></div>
     </form>

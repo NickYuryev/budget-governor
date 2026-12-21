@@ -18,9 +18,14 @@ from typing import Literal
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 SESSION_S = 7 * 86400
+INVITE_S = 86400
+# The address teammates use: scheme, host and port only. Strict, because it
+# is written into the shell script members run.
+ADDRESS = r"^https?://[A-Za-z0-9.\-]+(:[0-9]{1,5})?$"
 COOKIE = "bg_session"
 PERIODS = {"total": 0, "daily": 86400}
 
@@ -30,7 +35,9 @@ class SetupRequest(BaseModel):
     password: str = Field(min_length=8, max_length=200)
     budget_usd: float = Field(gt=0, le=1_000_000)
     period: Literal["total", "daily"]
-    gateway_url: str = Field(pattern=r"^https?://[^\s/]+$", max_length=200)
+    gateway_url: str = Field(pattern=ADDRESS, max_length=200)
+    ends_at: datetime | None = None
+    setup_code: str = Field(max_length=100)
 
 
 class LoginRequest(BaseModel):
@@ -40,7 +47,8 @@ class LoginRequest(BaseModel):
 class TeamRequest(BaseModel):
     budget_usd: float = Field(ge=0, le=1_000_000)
     period: Literal["total", "daily"]
-    gateway_url: str = Field(pattern=r"^https?://[^\s/]+$", max_length=200)
+    gateway_url: str = Field(pattern=ADDRESS, max_length=200)
+    ends_at: datetime | None = None
 
 
 class MemberRequest(BaseModel):
@@ -115,6 +123,52 @@ class Console:
         tmp.replace(self.path)
         self.state = state
 
+    def setup_code(self) -> str:
+        """Needed to create the team, so nobody else on the network can first."""
+        return hmac.new(self.platform_token.encode(), b"console-setup", hashlib.sha256).hexdigest()[:32]
+
+    # -- invites ----------------------------------------------------------
+    def invite(self, agent: dict) -> dict:
+        """A one-time link that gives this member their key; drops older ones."""
+        now = time.time()
+        invites = {c: i for c, i in self.state.get("invites", {}).items()
+                   if i["expires"] > now and i["agent_id"] != agent["id"]}
+        code = secrets.token_urlsafe(16)
+        invites[code] = {"agent_id": agent["id"], "name": agent["name"], "api_key": agent["api_key"], "expires": now + INVITE_S}
+        self.save({**self.state, "invites": invites})
+        url = self.state["gateway_url"]
+        return {"name": agent["name"], "invite_url": f"{url}/join/{code}", "command": f"curl -fsS {url}/join/{code}.sh | sh"}
+
+    def find_invite(self, code: str) -> dict | None:
+        i = (self.state or {}).get("invites", {}).get(code)
+        return i if i and i["expires"] > time.time() else None
+
+    def use_invite(self, code: str) -> dict | None:
+        i = self.find_invite(code)
+        if i:
+            self.save({**self.state, "invites": {c: v for c, v in self.state["invites"].items() if c != code}})
+        return i
+
+    def drop_invites(self, agent_id: str) -> None:
+        self.save({**self.state, "invites": {c: i for c, i in self.state.get("invites", {}).items() if i["agent_id"] != agent_id}})
+
+    # -- event end --------------------------------------------------------
+    async def close_if_due(self, now: datetime | None = None) -> None:
+        s = self.state
+        if not s or not s.get("ends_at") or s.get("closed"):
+            return
+        if (now or datetime.now(timezone.utc)) >= parse_time(s["ends_at"]):
+            await self.set_cap(0, s["period"])  # a $0 team budget blocks every call
+            self.save({**self.state, "closed": True})
+
+    async def watch(self) -> None:
+        while True:
+            try:
+                await self.close_if_due()
+            except Exception:  # noqa: BLE001 - try again on the next tick
+                pass
+            await asyncio.sleep(15)
+
     # -- sessions ---------------------------------------------------------
     def _sign(self, expires: str) -> str:
         return hmac.new(self.state["secret"].encode(), expires.encode(), hashlib.sha256).hexdigest()
@@ -175,8 +229,8 @@ class Console:
         for e in events:  # newest first
             last.setdefault(e["agent_id"], e)
         team = live.get("", {"spent_usd": 0.0})
-        budget = limits.get(None) or 0.0
-        team_left = budget - team["spent_usd"]
+        budget = s.get("budget_usd", 0.0) if s.get("closed") else (limits.get(None) or 0.0)
+        team_left = 0.0 if s.get("closed") else budget - team["spent_usd"]
         period_start = datetime.min.replace(tzinfo=timezone.utc)
         if s["period"] == "daily":
             period_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
@@ -208,6 +262,7 @@ class Console:
             })
         return {
             "team": s["team"], "period": s["period"], "gateway_url": s["gateway_url"],
+            "ends_at": s.get("ends_at"), "closed": bool(s.get("closed")),
             "budget_usd": budget, "spent_usd": team["spent_usd"],
             "hours_left": hours_left(team_left, events, now),
             "members": members,
@@ -236,10 +291,15 @@ def build_router(console: Console, live: bool) -> APIRouter:
     @r.get("/session")
     async def session(request: Request) -> dict:
         return {"setup": console.state is None, "signed_in": console.signed_in(request), "live": live,
-                "team": console.state["team"] if console.state else None}
+                "team": console.state["team"] if console.state else None,
+                "address": os.environ.get("PUBLIC_URL", "")}
 
     @r.post("/setup")
     async def setup(body: SetupRequest, request: Request, response: Response) -> dict:
+        if not hmac.compare_digest(body.setup_code, console.setup_code()):
+            raise HTTPException(403, "Open the setup link that make install printed")
+        if body.ends_at and body.ends_at <= datetime.now(timezone.utc):
+            raise HTTPException(422, "That end time has passed")
         async with console.lock:
             if console.state is not None:
                 raise HTTPException(409, "This console already has a team. Sign in instead.")
@@ -250,6 +310,7 @@ def build_router(console: Console, live: bool) -> APIRouter:
             console.save({
                 "team": body.team, "tenant_id": tenant["id"], "admin_key": key["api_key"], "period": body.period,
                 "gateway_url": body.gateway_url, "secret": secrets.token_hex(32),
+                "budget_usd": body.budget_usd, "ends_at": body.ends_at and body.ends_at.isoformat(), "closed": False,
                 "password": await asyncio.to_thread(hash_password, body.password),
             })
             await console.set_cap(body.budget_usd, body.period)
@@ -278,21 +339,24 @@ def build_router(console: Console, live: bool) -> APIRouter:
 
     @r.put("/team", dependencies=auth)
     async def update_team(body: TeamRequest) -> dict:
+        if body.ends_at and body.ends_at <= datetime.now(timezone.utc):
+            raise HTTPException(422, "That end time has passed. Clear it to reopen the budget.")
         await console.set_cap(body.budget_usd, body.period)
         if body.period != console.state["period"]:  # everyone's cap follows the team's period
             for b in await console.call("GET", f"{console.cp}/v1/budgets/{console.state['tenant_id']}"):
                 if b["agent_id"] and not b["task_id"]:
                     await console.set_cap(b["dollar_limit"], body.period, b["agent_id"])
-        console.save({**console.state, "period": body.period, "gateway_url": body.gateway_url})
+        console.save({**console.state, "period": body.period, "gateway_url": body.gateway_url, "budget_usd": body.budget_usd,
+                      "ends_at": body.ends_at and body.ends_at.isoformat(), "closed": False})
         return {"ok": True}
 
     def setup_lines(agent: dict) -> dict:
         url = console.state["gateway_url"]
-        return {"name": agent["name"], "setup": "\n".join([
+        return {**console.invite(agent), "setup": "\n".join([
             f"export BG_API_KEY={agent['api_key']}",
             'export OPENCODE_CONFIG="$HOME/.config/opencode/budget-governor.json"',
             f'curl -fsS --create-dirs -o "$OPENCODE_CONFIG" -H "Authorization: Bearer $BG_API_KEY" {url}/v1/opencode.json',
-            f'bg-left() {{ curl -fsS -H "Authorization: Bearer $BG_API_KEY" "{url}/v1/me?format=text"; }}',
+            f"alias bg-left='curl -sS -H \"Authorization: Bearer $BG_API_KEY\" \"{url}/v1/me?format=text\"; echo'",
             "opencode",
         ])}
 
@@ -328,9 +392,79 @@ def build_router(console: Console, live: bool) -> APIRouter:
     async def remove(agent_id: str) -> dict:
         await console.agent(agent_id)
         await console.call("DELETE", f"{console.cp}/v1/agents/{agent_id}")
+        console.drop_invites(agent_id)
         return {"ok": True}
 
+    @r.get("/invites/{code}")
+    async def invite_info(code: str) -> dict:
+        """Public: what the join page shows. Reading it doesn't use the invite up."""
+        i = console.find_invite(code)
+        if not i:
+            raise HTTPException(404, "This invite was used or has expired. Ask your team admin for a new one.")
+        caps = await console.call("GET", f"{console.cp}/v1/budgets/{console.state['tenant_id']}")
+        cap = next((b["dollar_limit"] for b in caps if b["agent_id"] == i["agent_id"] and not b["task_id"]), None)
+        url = console.state["gateway_url"]
+        return {"team": console.state["team"], "name": i["name"], "cap_usd": cap, "period": console.state["period"],
+                "ends_at": console.state.get("ends_at"), "command": f"curl -fsS {url}/join/{code}.sh | sh"}
+
     return r
+
+
+def join_script(url: str, key: str) -> str:
+    """What a member pipes into sh: saves their key for every new terminal,
+    points opencode at the gateway and checks the connection."""
+    return f"""#!/bin/sh
+# Budget Governor: connects opencode on this computer to your team's gateway.
+set -eu
+umask 077
+dir="$HOME/.config/budget-governor"
+mkdir -p "$dir" "$HOME/.config/opencode"
+cat > "$dir/env" <<'END'
+export BG_API_KEY='{key}'
+export BG_URL='{url}'
+export OPENCODE_CONFIG="$HOME/.config/opencode/budget-governor.json"
+alias bg-left='curl -sS -H "Authorization: Bearer $BG_API_KEY" "$BG_URL/v1/me?format=text"; echo'
+END
+. "$dir/env"
+case "$(basename "${{SHELL:-sh}}")" in
+  zsh) rc="$HOME/.zshrc" ;;
+  bash) if [ "$(uname -s)" = Darwin ]; then rc="$HOME/.bash_profile"; else rc="$HOME/.bashrc"; fi ;;
+  *) rc="$HOME/.profile" ;;
+esac
+line='[ -f "$HOME/.config/budget-governor/env" ] && . "$HOME/.config/budget-governor/env"'
+grep -qsF "$line" "$rc" || printf '\n# Budget Governor\n%s\n' "$line" >> "$rc"
+if ! curl -fsS -o "$OPENCODE_CONFIG" -H "Authorization: Bearer $BG_API_KEY" "$BG_URL/v1/opencode.json"; then
+  echo "Couldn't reach $BG_URL. Are you on the team's network or Tailscale?" >&2
+  exit 1
+fi
+echo "Connected to Budget Governor. $(curl -fsS -H "Authorization: Bearer $BG_API_KEY" "$BG_URL/v1/me?format=text")"
+echo "Open a new terminal, run opencode and pick a budget-governor/... model."
+echo "bg-left shows what you have left."
+"""
+
+
+def build_join_router(console: Console, static: Path) -> APIRouter:
+    r = APIRouter()
+
+    @r.get("/join/{code}.sh")
+    async def script(code: str) -> Response:
+        i = console.use_invite(code)
+        if not i:
+            body = 'echo "This invite was used or has expired. Ask your team admin for a new one." >&2\nexit 1\n'
+        else:
+            body = join_script(console.state["gateway_url"], i["api_key"])
+        return Response(body, media_type="text/plain; charset=utf-8", headers={"Cache-Control": "no-store"})
+
+    @r.get("/join/{code}")
+    async def page(code: str) -> FileResponse:
+        return FileResponse(static / "join.html")
+
+    return r
+
+
+def setup_link() -> str:
+    code = Console("", "", os.environ.get("PLATFORM_BOOTSTRAP_TOKEN", ""), os.environ.get("DATA_DIR", "/data"), None).setup_code()
+    return f"http://localhost:8080/?setup={code}"
 
 
 def reset_password(data_dir: str | Path, password: str) -> None:
@@ -343,8 +477,12 @@ def reset_password(data_dir: str | Path, password: str) -> None:
     console.save({**console.state, "password": hash_password(password), "secret": secrets.token_hex(32)})
 
 
-if __name__ == "__main__":  # make reset-password
+if __name__ == "__main__":  # make reset-password, make setup-link
+    import sys
     from getpass import getpass
 
-    reset_password(os.environ.get("DATA_DIR", "/data"), getpass("New manager password: "))
-    print("Password changed")
+    if sys.argv[1:] == ["setup-link"]:
+        print(setup_link())
+    else:
+        reset_password(os.environ.get("DATA_DIR", "/data"), getpass("New manager password: "))
+        print("Password changed")

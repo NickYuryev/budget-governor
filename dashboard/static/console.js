@@ -6,7 +6,7 @@ const usd = (n) => (n > 0 && n < 0.01 ? "<$0.01" : "$" + n.toLocaleString("en-US
 const short = (model) => model.split("/").pop();
 const per = () => (state.period === "daily" ? " a day" : "");
 const STATUS = {
-  new: ["No calls yet", "ok"], idle: ["Idle", "ok"], active: ["Active", "ok"], rerouted: ["On cheaper model", "rerouted"],
+  new: ["Not connected yet", "ok"], idle: ["Idle", "ok"], active: ["Active", "ok"], rerouted: ["On cheaper model", "rerouted"],
   blocked_cap: ["Blocked: own cap", "blocked"], blocked_team: ["Blocked: team budget", "blocked"], error: ["Last call failed", "error"],
 };
 const RESULT = { ok: "OK", rerouted: "Rerouted", blocked_cap: "Blocked: own cap", blocked_team: "Blocked: team budget", error: "Failed", cancelled: "Cancelled", cut_off: "Cut off" };
@@ -196,9 +196,9 @@ function duration(hours) {
 
 function draw() {
   const s = state;
-  const left = Math.max(0, s.budget_usd - s.spent_usd);
+  const left = s.closed ? 0 : Math.max(0, s.budget_usd - s.spent_usd);
   const used = s.budget_usd > 0 ? s.spent_usd / s.budget_usd : 1;
-  const [label, kind] = used >= 0.99 || s.members.some((m) => m.status === "blocked_team") ? ["Budget spent", "out"] : used >= 0.8 ? ["Running low", "wait"] : ["On budget", "run"];
+  const [label, kind] = s.closed ? ["Event ended", "out"] : used >= 0.99 || s.members.some((m) => m.status === "blocked_team") ? ["Budget spent", "out"] : used >= 0.8 ? ["Running low", "wait"] : ["On budget", "run"];
   document.title = `${usd(s.spent_usd)} of ${usd(s.budget_usd)} · ${s.team}`;
   $("team-head").textContent = s.team;
   $("team-state").textContent = label;
@@ -211,6 +211,11 @@ function draw() {
   $("left").textContent = usd(left);
   $("pace-row").hidden = s.hours_left === null || kind === "out";
   if (s.hours_left !== null) $("pace").textContent = duration(s.hours_left);
+  $("ends-row").hidden = !s.ends_at;
+  if (s.ends_at) {
+    $("ends-label").textContent = s.closed ? "Ended" : "Ends";
+    $("ends").textContent = new Date(s.ends_at).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit", hour12: false });
+  }
   $("allotted").textContent = usd(s.members.reduce((a, m) => a + (m.cap_usd ?? 0), 0));
   drawMembers();
   drawCalls();
@@ -221,23 +226,42 @@ for (const d of document.querySelectorAll("dialog")) {
   for (const b of d.querySelectorAll("[data-close]")) b.addEventListener("click", () => d.close());
 }
 
-function showKey(title, setup) {
+function showKey(title, r) {
   $("key-title").textContent = title;
-  $("key-lines").textContent = setup;
+  $("invite-url").value = r.invite_url;
+  $("invite-command").value = r.command;
+  $("key-lines").textContent = r.setup;
   $("key-dialog").querySelector("[data-localhost]").hidden = !isLocal(state.gateway_url);
-  $("copy").textContent = "Copy";
+  for (const d of $("key-dialog").querySelectorAll("details")) d.open = false;
   open("key-dialog");
 }
-$("key-dialog").addEventListener("close", () => { $("key-lines").textContent = ""; });
-$("copy").addEventListener("click", async () => {
-  try {
-    await navigator.clipboard.writeText($("key-lines").textContent);
-    $("copy").textContent = "Copied";
-  } catch { // no clipboard API over plain http on a LAN address: select it instead
-    getSelection().selectAllChildren($("key-lines"));
-    $("copy").textContent = document.execCommand("copy") ? "Copied" : "Press Ctrl/Cmd+C";
-  }
+$("key-dialog").addEventListener("close", () => {
+  for (const id of ["invite-url", "invite-command"]) $(id).value = "";
+  $("key-lines").textContent = "";
 });
+for (const b of document.querySelectorAll("[data-copy]")) {
+  const label = b.textContent;
+  b.addEventListener("click", async () => {
+    const source = $(b.dataset.copy);
+    const text = source.value ?? source.textContent;
+    try {
+      await navigator.clipboard.writeText(text);
+      b.textContent = "Copied";
+    } catch { // no clipboard API over plain http on a LAN address: select it instead
+      if (source.select) source.select(); else getSelection().selectAllChildren(source);
+      b.textContent = document.execCommand("copy") ? "Copied" : "Press Ctrl/Cmd+C";
+    }
+    setTimeout(() => { b.textContent = label; }, 2000);
+  });
+}
+
+// datetime-local works in the browser's time zone; the server keeps UTC.
+const toLocalInput = (iso) => {
+  if (!iso) return "";
+  const d = new Date(iso);
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+};
+const fromLocalInput = (v) => (v ? new Date(v).toISOString() : null);
 
 $("add").addEventListener("click", () => {
   const form = $("add-dialog").querySelector("form");
@@ -251,13 +275,14 @@ onSubmit($("add-dialog").querySelector("form"), async (f) => {
   const r = await api("POST", "members", { name: f.name, cap_usd: Number(f.cap_usd) });
   $("add-dialog").close();
   await refresh();
-  showKey(`${r.name} is on the team`, r.setup);
+  showKey(`Invite ${r.name}`, r);
 });
 
 $("settings").addEventListener("click", () => {
   const form = $("settings-dialog").querySelector("form");
   form.elements.budget_usd.value = state.budget_usd;
   form.elements.period.value = state.period;
+  form.elements.ends_at.value = toLocalInput(state.ends_at);
   $("period-hint").hidden = true;
   setAddress(form, state.gateway_url);
   open("settings-dialog");
@@ -269,7 +294,7 @@ for (const radio of $("settings-dialog").querySelectorAll("input[name=period]"))
   });
 }
 onSubmit($("settings-dialog").querySelector("form"), async (f) => {
-  await api("PUT", "team", { budget_usd: Number(f.budget_usd), period: f.period, gateway_url: f.gateway_url });
+  await api("PUT", "team", { budget_usd: Number(f.budget_usd), period: f.period, gateway_url: f.gateway_url, ends_at: fromLocalInput(f.ends_at) });
   $("settings-dialog").close();
   toast("Saved", true);
   await refresh();
@@ -284,10 +309,10 @@ function confirm(title, text, button, action) {
   open("confirm-dialog");
 }
 onSubmit($("confirm-dialog").querySelector("form"), () => confirmed());
-const confirmNewKey = (m) => confirm(`New key for ${m.name}?`, "Their current key stops working straight away.", "Issue new key", async () => {
+const confirmNewKey = (m) => confirm(`New key for ${m.name}?`, "Their current key and any unused invite stop working straight away.", "Issue new key", async () => {
   const r = await api("POST", `members/${m.id}/rotate`);
   $("confirm-dialog").close();
-  showKey(`New key for ${r.name}`, r.setup);
+  showKey(`New invite for ${r.name}`, r);
 });
 const confirmRemove = (m) => confirm(`Remove ${m.name}?`, "Their key stops working straight away. What they spent still counts towards the team budget.", "Remove", async () => {
   await api("DELETE", `members/${m.id}`);
@@ -298,9 +323,9 @@ const confirmRemove = (m) => confirm(`Remove ${m.name}?`, "Their key stops worki
 
 // -- session -------------------------------------------------------------------
 function show(id) {
-  for (const x of ["setup", "login", "board"]) $(x).hidden = x !== id;
+  for (const x of ["setup", "setup-locked", "login", "board"]) $(x).hidden = x !== id;
   $("controls").hidden = id !== "board";
-  $(id).querySelector("input:not([type=range]):not([type=number])")?.focus({ preventScroll: true });
+  $(id).querySelector("input:not([type=range]):not([type=number]):not([type=hidden])")?.focus({ preventScroll: true });
   scrollTo(0, 0);
 }
 
@@ -334,8 +359,12 @@ async function start() {
   $("mode").hidden = false;
   $("mode").textContent = s.live ? "Live" : "Simulated, nothing is charged";
   $("mode").classList.toggle("mode--live", s.live);
-  if (s.setup) {
-    setAddress($("setup"), `http://${location.hostname}:8080`);
+  const code = new URLSearchParams(location.search).get("setup");
+  if (s.setup && !code) {
+    show("setup-locked");
+  } else if (s.setup) {
+    $("setup").elements.setup_code.value = code;
+    setAddress($("setup"), s.address || location.origin);
     show("setup");
   } else if (!s.signed_in) {
     $("login-team").textContent = s.team;
@@ -345,7 +374,12 @@ async function start() {
     timer = setInterval(() => { if (!document.hidden) refresh(); }, 2000);
   }
 }
-onSubmit($("setup"), async (f) => { await api("POST", "setup", { ...f, budget_usd: Number(f.budget_usd) }); $("setup").reset(); await start(); });
+onSubmit($("setup"), async (f) => {
+  await api("POST", "setup", { ...f, budget_usd: Number(f.budget_usd), ends_at: fromLocalInput(f.ends_at) });
+  $("setup").reset();
+  history.replaceState(null, "", "/"); // the setup code has done its job
+  await start();
+});
 onSubmit($("login"), async (f) => { await api("POST", "login", f); $("login").reset(); await start(); });
 $("logout").addEventListener("click", async () => { await api("POST", "logout").catch(() => {}); start(); });
 document.addEventListener("visibilitychange", () => { if (!document.hidden && !$("board").hidden) refresh(); });

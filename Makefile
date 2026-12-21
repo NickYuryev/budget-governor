@@ -1,4 +1,4 @@
-.PHONY: install up up-all down reset build logs reset-password migrate seed smoke demo demo-up bench test test-gateway test-controlplane test-advisor test-reconciliation clean
+.PHONY: install up up-all down reset build logs reset-password setup-link migrate seed smoke demo demo-up bench test test-gateway test-controlplane test-advisor test-reconciliation clean
 
 # Load the repo-root .env (API keys, OPENROUTER_SIMULATE) when there is one.
 COMPOSE := docker compose $(if $(wildcard .env),--env-file .env,) -f deploy/docker-compose.yml
@@ -14,8 +14,7 @@ install:
 # Core services; MONITORING=1 (or make up-all) adds Prometheus, Grafana & co.
 up:
 	$(COMPOSE) $(if $(MONITORING),$(ALL),) up -d --build
-	@echo "Console:       http://localhost:4000"
-	@echo "Gateway:       http://localhost:8080 (teammates: http://<this machine's LAN IP>:8080)"
+	@echo "Team address:  http://localhost:8080 (console, invite links and gateway; teammates use PUBLIC_URL in .env)"
 	@echo "Control plane: http://localhost:8081 (this machine only)"
 	@$(if $(MONITORING),echo "Prometheus:    http://localhost:9091"; echo "Grafana:       http://localhost:3000 (admin / GF_ADMIN_PASSWORD in .env)",echo "Monitoring:    make up-all")
 
@@ -40,6 +39,10 @@ logs:
 reset-password:
 	$(COMPOSE) exec dashboard python -m app.console
 	$(COMPOSE) restart dashboard
+
+# The one link that can create the team in the console.
+setup-link:
+	@$(COMPOSE) exec -T dashboard python -m app.console setup-link
 
 migrate:
 	$(COMPOSE) run --rm migrate

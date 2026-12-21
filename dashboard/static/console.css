@@ -59,3 +59,16 @@ dialog[open], dialog form { display: grid; gap: var(--space-md); }
   .legend { gap: var(--space-sm); margin-top: var(--space-lg); flex-direction: column; }
   #members .spend, #members .cap-cell { grid-column: 1 / -1; }
 }
+
+/* Invite dialog and join page */
+.copy-row { display: flex; gap: var(--space-xs); }
+.copy-row input { flex: 1; min-width: 0; font-size: var(--text-sm); }
+.copy-row .btn { flex: none; }
+details { border-top: var(--rule-hair) solid var(--color-rule); padding-top: var(--space-sm); }
+details[open] { display: grid; gap: var(--space-sm); }
+summary { cursor: pointer; font-size: var(--text-sm); font-weight: 500; min-height: 1.5rem; }
+details .btn { justify-self: start; }
+code { font-size: 0.95em; padding: 0 0.2em; background: var(--color-paper-3); }
+.gate ol { margin: 0; padding-left: 1.25rem; display: grid; gap: var(--space-md); }
+.gate ol li { padding-left: var(--space-2xs); }
+.gate ol li > * + * { margin-top: var(--space-xs); }

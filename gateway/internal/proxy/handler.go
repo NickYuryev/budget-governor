@@ -70,18 +70,18 @@ func (h *Handler) authMiddleware(allowed ...auth.Scope) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		header := c.GetHeader("Authorization")
 		if !strings.HasPrefix(header, "Bearer ") {
-			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": gin.H{"message": "missing or malformed Authorization header", "reason": "unauthenticated"}})
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": gin.H{"message": "Budget Governor: no key was sent. Run the setup command from your invite, then open a new terminal.", "reason": "unauthenticated"}})
 			return
 		}
 		rawKey := strings.TrimPrefix(header, "Bearer ")
 		if rawKey == "" {
-			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": gin.H{"message": "missing or malformed Authorization header", "reason": "unauthenticated"}})
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": gin.H{"message": "Budget Governor: no key was sent. Run the setup command from your invite, then open a new terminal.", "reason": "unauthenticated"}})
 			return
 		}
 
 		identity, err := h.AuthStore.Authenticate(c.Request.Context(), rawKey)
 		if err != nil {
-			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": gin.H{"message": "invalid api key", "reason": "unauthenticated"}})
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": gin.H{"message": "Budget Governor: this key does not work. It may have been replaced or removed. Ask your team admin for a new invite.", "reason": "unauthenticated"}})
 			return
 		}
 

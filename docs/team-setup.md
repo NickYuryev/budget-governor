@@ -36,32 +36,45 @@ make install              # or: make install ARGS=--simulate (no key, no spend)
 `GF_ADMIN_PASSWORD`, asks for your OpenRouter key without echoing it (and
 then sets `OPENROUTER_SIMULATE=false`), runs `make up`, waits until the
 gateway and console answer, and prints the console URL and this machine's
-LAN address. Re-running it never replaces a secret already in `.env`. For
+team address with a one-time setup link. Re-running it never replaces a
+secret already in `.env`. If this machine is signed in to Tailscale, it
+offers to serve the team at `https://<machine>.<tailnet>.ts.net`
+(`tailscale serve`), which only your tailnet can reach; teammates install
+Tailscale and accept your share. Otherwise the address is
+`http://<lan-ip>:8080`, and anyone on that network can reach it. For
 `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`, add them to `.env` and `make up`.
 
 Members never see the provider key. The stack restarts with Docker
 (`restart: unless-stopped`) until `make down`.
 
-What listens where: the gateway (8080) and the console (4000) on every
-interface, for teammates. Postgres, Redis, the control plane (8081), the
-advisor and all monitoring ports on 127.0.0.1 only. `make up` starts the
+What listens where: only port 8080 on every interface. It is a Caddy proxy
+(`deploy/Caddyfile`): `/v1/*` and `/healthz` go to the gateway, everything
+else to the console. The gateway (also on 127.0.0.1:8090), console
+(127.0.0.1:4000), Postgres, Redis, the control plane (8081), the advisor and
+all monitoring ports answer on 127.0.0.1 only. On a Mac, run
+`caffeinate -dims` during the event so the laptop doesn't sleep. `make up` starts the
 core; `make up-all` adds the `monitoring` profile (Prometheus, Alertmanager,
 Grafana, exporters, reconciliation), which budgets don't depend on.
 
 ## 2. Create the team and its members
 
-Open http://localhost:4000 and fill in the form. Do it before others can reach
-the machine: whoever submits it first sets the manager password.
+Open the setup link that `make install` printed (`make setup-link` prints it
+again). Without its code the console only says to finish setup on the host,
+so nobody else on the network can claim the team first.
 
 * **Budget:** a total for the whole event, which never resets, or an amount
   per day (UTC). Every member's cap works the same way.
-* **Gateway address:** what teammates' laptops use to reach this machine.
-  `localhost` only works on this one. `make install` prints it; otherwise
-  on a Mac `ipconfig getifaddr en0` (Linux: `hostname -I`) gives the
-  address; use `http://<that>:8080`.
+* **Event ends (optional):** at this time the console sets the team budget
+  to $0, so every call is refused with "your team's budget is closed". Clear
+  it in Budget settings and save to reopen.
+* **Team address:** what teammates' laptops use to reach this machine,
+  filled in from `make install`. `localhost` only works on this one.
 
-**Add member** gives each person a key and the lines to run. The key is shown
-once; **New key** replaces it.
+**Add member** gives each person an invite link. It works once and expires
+after 24 hours; opening it (or a chat app previewing it) doesn't use it up,
+running its command does. **New key** replaces the key and any unused
+invite. For Windows, fish or another tool, the dialog also has the raw key
+and settings.
 
 The same from a terminal (a separate team; the console only shows its own):
 
@@ -106,12 +119,15 @@ format and back, so the agent's tool loop sees normal OpenAI responses.
 
 ### OpenCode
 
-The member runs the lines from **Add member** (or `team.py add`). They
-download `GET /v1/opencode.json`, which lists the models the gateway can serve,
-to `~/.config/opencode/budget-governor.json` and point `OPENCODE_CONFIG` at
-it. opencode merges that with the member's own config, so their other providers
-stay. They pick a `budget-governor/...` model. To keep it for new terminals,
-add the two `export` lines and the `bg-left` line to their shell profile.
+The member opens their invite link and runs the command it shows (or the
+lines from `team.py add`). The script writes `~/.config/budget-governor/env`
+(mode 600: their key, the team address, `OPENCODE_CONFIG` and `bg-left`),
+sources it from `~/.zshrc`, `~/.bashrc` (`~/.bash_profile` on macOS) or
+`~/.profile`, downloads `GET /v1/opencode.json` (the models the gateway can
+serve) to `~/.config/opencode/budget-governor.json`, and test-calls
+`/v1/me`. opencode merges that file with the member's own config, so their
+other providers stay. In a new terminal they pick a `budget-governor/...`
+model. To undo it, delete that folder and the line in the rc file.
 
 `bg-left` shows what they have left, from the same live counters the
 gateway enforces:

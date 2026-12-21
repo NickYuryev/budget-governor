@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Join your team · Budget Governor</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Chivo+Mono:wght@400;500;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/styles.css">
+  <link rel="stylesheet" href="/static/console.css">
+</head>
+<body>
+  <header class="bar">
+    <div class="wrap bar__inner"><span class="wordmark">Budget Governor</span></div>
+  </header>
+  <main>
+    <noscript><div class="wrap notice">This page needs JavaScript.</div></noscript>
+    <div class="wrap gate" id="loading"><p>Loading your invite…</p></div>
+
+    <div class="wrap gate" id="gone" hidden>
+      <h1>This invite can’t be used</h1>
+      <p id="gone-text"></p>
+    </div>
+
+    <div class="wrap gate" id="invite" hidden>
+      <h1 id="title"></h1>
+      <p id="summary"></p>
+      <ol>
+        <li>
+          <p>You need opencode on macOS or Linux. Don’t have it? <code>npm install -g opencode-ai</code></p>
+        </li>
+        <li>
+          <p>Run this in a terminal. It works once.</p>
+          <div class="copy-row"><input id="command" readonly aria-label="Setup command"><button type="button" class="btn btn--primary" id="copy">Copy</button></div>
+        </li>
+        <li>
+          <p>Open a new terminal, run <code>opencode</code> and pick a <code>budget-governor/…</code> model. Type <code>bg-left</code> any time to see what you have left.</p>
+        </li>
+      </ol>
+      <p class="hint">Your team pays for calls through Budget Governor. Other providers you set up yourself still work, but they aren’t covered by the team.</p>
+    </div>
+  </main>
+  <script src="/static/join.js" defer></script>
+</body>
+</html>
