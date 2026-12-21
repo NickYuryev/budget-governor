@@ -254,3 +254,31 @@ func TestAnthropicProvider_AgentStream_ToolCallDeltas(t *testing.T) {
 		t.Errorf("final = %+v", last)
 	}
 }
+
+func TestOpenAIRawBody_SendsOnlyTheReservedLimit(t *testing.T) {
+	req := Request{Model: "gpt-4o", MaxTokens: 100, Raw: map[string]json.RawMessage{
+		"max_tokens": json.RawMessage("100"), "max_completion_tokens": json.RawMessage("90000"),
+	}}
+	body := openAIRawBody(req, false)
+	if string(body["max_tokens"]) != "100" || body["max_completion_tokens"] != nil {
+		t.Errorf("body limits = %s / %s, want only max_tokens 100", body["max_tokens"], body["max_completion_tokens"])
+	}
+	req.Raw = map[string]json.RawMessage{}
+	if body := openAIRawBody(req, false); string(body["max_completion_tokens"]) != "100" {
+		t.Errorf("no limit sent upstream: %v", body)
+	}
+}
+
+func TestOpenAIProvider_AgentStream_PassesKeepAlivesOn(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(": OPENROUTER PROCESSING\n\ndata: {\"choices\":[]}\n\ndata: [DONE]\n\n"))
+	}))
+	defer srv.Close()
+	var got []StreamChunk
+	if err := NewOpenAIProvider("k", srv.URL).Stream(context.Background(), agentRequest(t, "gpt-4o"), streamCollector(&got)); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) == 0 || !got[0].KeepAlive {
+		t.Errorf("first chunk = %+v, want the keep-alive", got)
+	}
+}

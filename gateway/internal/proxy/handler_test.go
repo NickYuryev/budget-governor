@@ -508,3 +508,16 @@ func TestProviderMessage_SaysWhoseKeyFailed(t *testing.T) {
 		}
 	}
 }
+
+func TestChatCompletions_RefusesExtrasThatCostMore(t *testing.T) {
+	for _, extra := range []string{`"plugins":[{"id":"web"}]`, `"models":["openai/gpt-4o"]`, `"web_search_options":{}`, `"n":3`} {
+		_, _, err := parseChatRequest([]byte(`{"model":"gpt-4o","messages":[{"role":"user","content":"hi"}],` + extra + `}`))
+		if err == nil || !strings.Contains(err.Error(), "Budget Governor") {
+			t.Errorf("%s: err = %v, want a refusal", extra, err)
+		}
+	}
+	req, _, err := parseChatRequest([]byte(`{"model":"gpt-4o","messages":[{"role":"user","content":"hi"}],"n":1}`))
+	if err != nil || req.MaxTokens != defaultOutputTokenEstimate {
+		t.Errorf("plain request: err %v, max tokens %d, want the default limit %d", err, req.MaxTokens, defaultOutputTokenEstimate)
+	}
+}

@@ -50,6 +50,7 @@ func parseChatRequest(body []byte) (req provider.Request, toolsText string, err 
 		Temperature         float64         `json:"temperature"`
 		Stream              bool            `json:"stream"`
 		Tools               json.RawMessage `json:"tools"`
+		N                   int             `json:"n"`
 	}
 	if err := json.Unmarshal(body, &view); err != nil {
 		return req, "", errors.New("invalid field type: " + err.Error())
@@ -61,11 +62,27 @@ func parseChatRequest(body []byte) (req provider.Request, toolsText string, err 
 		return req, "", errors.New("messages must be a non-empty array")
 	}
 
+	// OpenRouter charges extra for these, and nothing in the request says how
+	// much, so the budget couldn't be reserved before the call.
+	for _, k := range []string{"plugins", "models", "web_search_options"} {
+		if _, ok := raw[k]; ok {
+			return req, "", errors.New(`"` + k + `" isn't allowed through Budget Governor: its cost can't be capped in advance`)
+		}
+	}
+	if view.N > 1 {
+		return req, "", errors.New(`"n" above 1 isn't allowed through Budget Governor`)
+	}
+
 	req.Raw = raw
 	req.Model = view.Model
 	req.MaxTokens = view.MaxCompletionTokens
 	if req.MaxTokens == 0 {
 		req.MaxTokens = view.MaxTokens
+	}
+	if req.MaxTokens <= 0 {
+		// Without a limit the provider writes as much as it likes, past what
+		// was reserved; the limit is always sent upstream (openAIRawBody).
+		req.MaxTokens = defaultOutputTokenEstimate
 	}
 	req.Temperature = view.Temperature
 	req.Stream = view.Stream

@@ -66,7 +66,13 @@ func TestStream_KeepAlivesOutliveTheStallLimit(t *testing.T) {
 		}
 		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n\ndata: [DONE]\n\n")
 	})
-	if err != nil || len(out.chunks) != 2 {
-		t.Fatalf("after %s: err = %v, chunks = %d, want a normal reply", took, err, len(out.chunks))
+	alive := 0
+	for _, c := range out.chunks {
+		if c.KeepAlive {
+			alive++
+		}
+	}
+	if err != nil || alive != 8 || len(out.chunks) != 10 {
+		t.Fatalf("after %s: err = %v, chunks = %d (%d keep-alives), want 8 passed on and a normal reply", took, err, len(out.chunks), alive)
 	}
 }

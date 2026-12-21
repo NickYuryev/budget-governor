@@ -283,7 +283,14 @@ func (p *OpenAIProvider) streamRaw(ctx context.Context, req Request, w StreamWri
 	scanner := bufio.NewScanner(httpResp.Body)
 	scanner.Buffer(make([]byte, 0, 64*1024), 8*1024*1024)
 	for scanner.Scan() {
-		payload, ok := strings.CutPrefix(scanner.Text(), "data: ")
+		line := scanner.Text()
+		if strings.HasPrefix(line, ":") {
+			if err := w.Write(StreamChunk{KeepAlive: true}); err != nil {
+				return err
+			}
+			continue
+		}
+		payload, ok := strings.CutPrefix(line, "data: ")
 		if !ok {
 			continue
 		}

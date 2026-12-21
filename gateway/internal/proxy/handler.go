@@ -26,7 +26,7 @@ import (
 // estimation when the client didn't specify max_tokens. It intentionally
 // over-reserves somewhat (see internal/provider.EstimateTokens docs) --
 // the bucket is reconciled to actual usage immediately after the call.
-const defaultOutputTokenEstimate = 512
+const defaultOutputTokenEstimate = 4096
 
 // Handler wires authentication, budget enforcement, provider dispatch,
 // the cost advisor, the policy engine, and observability into the
@@ -418,6 +418,12 @@ func (h *Handler) doDispatch(c *gin.Context, req provider.Request, refs []budget
 }
 
 func (h *Handler) handleProviderError(c *gin.Context, req provider.Request, refs []budget.BucketRef, estTokens int64, estUSD float64, start time.Time, err error) {
+	if c.Request.Context().Err() != nil {
+		// The caller hung up, but the provider usually finishes and bills the
+		// call anyway: keep the reservation, or hanging up would be free.
+		h.finish(c, req, refs, budget.Decision{Allowed: true}, "allowed", "client_cancelled", start, provider.Usage{}, estUSD, 499)
+		return
+	}
 	// The call never reached (or never completed enough to bill against)
 	// the provider successfully: refund the full reservation.
 	if rerr := h.Enforcer.Reconcile(context.WithoutCancel(c.Request.Context()), refs, estTokens, estUSD, 0, 0); rerr != nil {

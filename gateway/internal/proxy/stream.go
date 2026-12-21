@@ -59,6 +59,11 @@ func (w *sseChunkWriter) ensureHeaders() {
 
 func (w *sseChunkWriter) Write(chunk provider.StreamChunk) error {
 	w.ensureHeaders()
+	if chunk.KeepAlive {
+		_, err := w.c.Writer.Write([]byte(": keep-alive\n\n"))
+		w.flusher.Flush()
+		return err
+	}
 
 	if w.notice != "" {
 		b, err := json.Marshal(sseChunkPayload{ID: w.id, Object: "chat.completion.chunk", Model: w.model,

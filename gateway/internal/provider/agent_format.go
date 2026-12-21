@@ -57,11 +57,14 @@ func openAIRawBody(req Request, stream bool) map[string]json.RawMessage {
 	}
 	body["model"] = mustJSON(req.Model)
 	if req.MaxTokens > 0 {
+		// One limit, the reserved one: a second key could ask for more.
+		key := "max_completion_tokens"
 		if _, ok := body["max_tokens"]; ok {
-			body["max_tokens"] = mustJSON(req.MaxTokens)
-		} else {
-			body["max_completion_tokens"] = mustJSON(req.MaxTokens)
+			key = "max_tokens"
 		}
+		delete(body, "max_tokens")
+		delete(body, "max_completion_tokens")
+		body[key] = mustJSON(req.MaxTokens)
 	}
 	body["stream"] = mustJSON(stream)
 	if stream {

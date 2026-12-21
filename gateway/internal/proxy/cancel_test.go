@@ -32,12 +32,12 @@ func (p *leavingProvider) Stream(ctx context.Context, req provider.Request, w pr
 	return nil
 }
 
-func TestClientDisconnect_RefundsTheReservation(t *testing.T) {
+func TestClientDisconnect_KeepsTheReservation(t *testing.T) {
 	prov := &leavingProvider{}
 	env := setupTestEnvWithOpenAI(t, "", prov)
 	key := issueKey(t, env.sqlMock, "tenant-cancel", "agent")
-	// Room for exactly one call's reservation: unless the first, abandoned
-	// call is refunded, the second one cannot fit.
+	// Room for exactly one call's reservation. The provider bills an
+	// abandoned call anyway, so hanging up must not free that room.
 	env.configCache.Seed("tenant-cancel", "", "", budget.Limits{TokenLimit: 40})
 	body := ClientChatRequest{Model: "gpt-4o-mini", Messages: []ClientMessage{{Role: "user", Content: "hi"}}, MaxTokens: 20}
 
@@ -56,7 +56,7 @@ func TestClientDisconnect_RefundsTheReservation(t *testing.T) {
 	}
 
 	w := doRequest(env.router, http.MethodPost, "/v1/chat/completions", key, body, map[string]string{"X-Agent-Id": "agent-1"})
-	if w.Code != http.StatusOK {
-		t.Fatalf("second call: status %d, body %s; the abandoned call's reservation was not refunded", w.Code, w.Body.String())
+	if w.Code != http.StatusPaymentRequired {
+		t.Fatalf("second call: status %d, body %s; hanging up refunded the call", w.Code, w.Body.String())
 	}
 }

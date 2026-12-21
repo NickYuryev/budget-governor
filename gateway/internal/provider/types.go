@@ -80,6 +80,10 @@ type StreamChunk struct {
 	FinishReason string
 	Usage        Usage
 
+	// KeepAlive passes an upstream SSE comment on, so proxies with an idle
+	// timeout (an ALB's is 60 s) don't cut a model that is still thinking.
+	KeepAlive bool
+
 	// Raw, when set on a non-Done chunk, is a complete OpenAI
 	// chat.completion.chunk JSON payload written to the client verbatim.
 	Raw []byte
