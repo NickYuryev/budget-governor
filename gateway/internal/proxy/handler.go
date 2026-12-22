@@ -189,6 +189,10 @@ func (h *Handler) ChatCompletions(c *gin.Context) {
 }
 
 // outputEstimate is the reply size reserved up front for a call.
+// What a call cancelled before its reply started is charged for, on top of
+// its prompt.
+const cancelledOutputTokens = 1024
+
 func outputEstimate(req provider.Request) int {
 	if req.MaxTokens > 0 {
 		return req.MaxTokens
@@ -226,7 +230,7 @@ func nothingCanFit(refs []budget.BucketRef, d budget.Decision, model string, est
 func (h *Handler) handleBudgetPressure(c *gin.Context, req provider.Request, refs []budget.BucketRef, decision budget.Decision, estTokensIn int, estTokens int64, estUSD float64, start time.Time) {
 	if nothingCanFit(refs, decision, req.Model, estTokensIn, h.PolicyConfig.MinPartialAllowanceTokens) {
 		h.Metrics.AdvisorInvocations.WithLabelValues(req.TenantID, "skipped_exhausted").Inc()
-		h.reject(c, req, refs, decision, policy.Outcome{}, start)
+		h.reject(c, req, refs, decision, policy.Outcome{}, estUSD, start)
 		return
 	}
 	advisorCtx, cancel := context.WithTimeout(c.Request.Context(), 300*time.Millisecond)
@@ -282,7 +286,7 @@ func (h *Handler) handleBudgetPressure(c *gin.Context, req provider.Request, ref
 			h.dispatchAdvised(c, retryReq, refs, retryTokens, retryUSD, "rerouted_from:"+req.Model, policyOutcome.Advice, notice, start)
 			return
 		}
-		h.reject(c, req, refs, decision, policyOutcome, start)
+		h.reject(c, req, refs, decision, policyOutcome, estUSD, start)
 
 	case policy.ActionPartialAllowance:
 		retryReq := req
@@ -296,24 +300,24 @@ func (h *Handler) handleBudgetPressure(c *gin.Context, req provider.Request, ref
 			h.dispatchAdvised(c, retryReq, refs, retryTokens, retryUSD, "capped_max_tokens", policyOutcome.Advice, notice, start)
 			return
 		}
-		h.reject(c, req, refs, decision, policyOutcome, start)
+		h.reject(c, req, refs, decision, policyOutcome, estUSD, start)
 
 	default:
-		h.reject(c, req, refs, decision, policyOutcome, start)
+		h.reject(c, req, refs, decision, policyOutcome, estUSD, start)
 	}
 }
 
 // reject refuses a call that doesn't fit the budget. It answers 402, like
 // OpenRouter does when credits run out: clients retry a 429 (opencode did
 // for 75 s), but waiting doesn't bring a spent budget back.
-func (h *Handler) reject(c *gin.Context, req provider.Request, refs []budget.BucketRef, decision budget.Decision, outcome policy.Outcome, start time.Time) {
+func (h *Handler) reject(c *gin.Context, req provider.Request, refs []budget.BucketRef, decision budget.Decision, outcome policy.Outcome, needUSD float64, start time.Time) {
 	reason := outcome.Reason
 	if reason == "" {
 		reason = decision.Reason
 	}
 	h.finish(c, req, nil, decision, "rejected", string(reason), start, provider.Usage{}, 0, http.StatusPaymentRequired)
 
-	resp := ErrorResponse{}.withMessage(blockedMessage(refs, decision, time.Now()), string(reason))
+	resp := ErrorResponse{}.withMessage(blockedMessage(refs, decision, needUSD, time.Now()), string(reason))
 	resp.Error.RemainingTokens = decision.RemainingTokens
 	resp.Error.RemainingUSD = decision.RemainingUSD
 	resp.Error.Advice = outcome.Advice
@@ -419,9 +423,19 @@ func (h *Handler) doDispatch(c *gin.Context, req provider.Request, refs []budget
 
 func (h *Handler) handleProviderError(c *gin.Context, req provider.Request, refs []budget.BucketRef, estTokens int64, estUSD float64, start time.Time, err error) {
 	if c.Request.Context().Err() != nil {
-		// The caller hung up, but the provider usually finishes and bills the
-		// call anyway: keep the reservation, or hanging up would be free.
-		h.finish(c, req, refs, budget.Decision{Allowed: true}, "allowed", "client_cancelled", start, provider.Usage{}, estUSD, 499)
+		// The caller hung up before the reply started. The provider bills the
+		// prompt and whatever it generated before it saw the cancel, so keep
+		// that much; keeping the whole reservation charged an agent's cancelled
+		// side call (opencode reserves 30k+ output tokens) ~100x its real cost.
+		// shortcut: 1024 output tokens is a guess at "generated before the
+		// cancel"; use OpenRouter's /generation cost if this proves too low.
+		in := int(estTokens) - outputEstimate(req)
+		usage := provider.Usage{TokensIn: in, TokensOut: min(outputEstimate(req), cancelledOutputTokens)}
+		cost := provider.CostUSD(req.Model, usage.TokensIn, 0, usage.TokensOut)
+		if rerr := h.Enforcer.Reconcile(context.WithoutCancel(c.Request.Context()), refs, estTokens, estUSD, int64(usage.TokensIn+usage.TokensOut), cost); rerr != nil {
+			h.Logf.Warn("bucket reconcile on cancel failed", "trace_id", req.TraceID, "error", rerr)
+		}
+		h.finish(c, req, refs, budget.Decision{Allowed: true}, "allowed", "client_cancelled", start, usage, cost, 499)
 		return
 	}
 	// The call never reached (or never completed enough to bill against)
@@ -694,12 +708,14 @@ func (h *Handler) Me(c *gin.Context) {
 			b.WriteString(name + ": ")
 		}
 		if mine != nil {
-			fmt.Fprintf(&b, "You have $%.2f of $%.2f left (%s).", mine.LeftUSD, mine.CapUSD, mine.Period)
+			fmt.Fprintf(&b, "You have %s of %s left (%s).", usd(mine.LeftUSD), usd(mine.CapUSD), mine.Period)
 		} else {
 			b.WriteString("No personal cap.")
 		}
-		if team != nil {
-			fmt.Fprintf(&b, " Team: $%.2f of $%.2f left (%s).", team.LeftUSD, team.CapUSD, team.Period)
+		if team != nil && team.CapUSD < 0.000001 { // $0 (see configcache): the admin closed it
+			b.WriteString(" Team: the budget is closed.")
+		} else if team != nil {
+			fmt.Fprintf(&b, " Team: %s of %s left (%s).", usd(team.LeftUSD), usd(team.CapUSD), team.Period)
 		}
 		c.String(http.StatusOK, b.String()+"\n")
 		return

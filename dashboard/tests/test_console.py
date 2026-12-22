@@ -191,7 +191,9 @@ async def test_an_invite_works_once_and_only_for_its_member(env):
         for _ in range(2):  # chat apps fetch links for previews: looking must not use it up
             info = (await c.get(f"invites/{code}")).json()
             assert info["name"] == "Priya" and info["cap_usd"] == 10 and info["team"] == "Hack"
+        assert (await c.get("state")).json()["members"][0]["status"] == "new"
         script = (await c.get(f"http://console/join/{code}.sh")).text
+        assert (await c.get("state")).json()["members"][0]["status"] == "joined"
         assert "BG_API_KEY='member-key'" in script and "BG_URL='http://10.0.0.5:8080'" in script
         again = (await c.get(f"http://console/join/{code}.sh")).text
         assert "used or has expired" in again and "member-key" not in again

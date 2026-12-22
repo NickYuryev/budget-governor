@@ -60,3 +60,31 @@ func TestClientDisconnect_KeepsTheReservation(t *testing.T) {
 		t.Fatalf("second call: status %d, body %s; hanging up refunded the call", w.Code, w.Body.String())
 	}
 }
+
+func TestClientDisconnect_ChargesThePromptNotTheWholeReservation(t *testing.T) {
+	prov := &leavingProvider{}
+	env := setupTestEnvWithOpenAI(t, "", prov)
+	key := issueKey(t, env.sqlMock, "tenant-cancel2", "agent")
+	// The first call reserves ~2,500 tokens. Hanging up must cost its prompt
+	// plus at most 1,024, leaving room for the 900-token second call.
+	env.configCache.Seed("tenant-cancel2", "", "", budget.Limits{TokenLimit: 3000})
+	big := ClientChatRequest{Model: "gpt-4o-mini", Messages: []ClientMessage{{Role: "user", Content: "hi"}}, MaxTokens: 2500}
+
+	var buf bytes.Buffer
+	json.NewEncoder(&buf).Encode(big)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	prov.cancel = cancel
+	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", &buf).WithContext(ctx)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+key)
+	req.Header.Set("X-Agent-Id", "agent-1")
+	env.router.ServeHTTP(httptest.NewRecorder(), req)
+
+	small := big
+	small.MaxTokens = 900
+	w := doRequest(env.router, http.MethodPost, "/v1/chat/completions", key, small, map[string]string{"X-Agent-Id": "agent-1"})
+	if w.Code == http.StatusPaymentRequired {
+		t.Fatalf("second call refused: the cancelled call kept its whole reservation: %s", w.Body.String())
+	}
+}

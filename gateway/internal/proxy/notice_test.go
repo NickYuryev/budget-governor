@@ -46,13 +46,13 @@ func TestBlockedMessage(t *testing.T) {
 	}
 	d := budget.Decision{FailedScope: budget.ScopeAgent, RemainingUSD: 0.004}
 	cases := map[string]budget.Limits{
-		"Not enough left in your $0.50 cap ($0.00 left). It resets at 00:00 UTC.": {DollarLimit: 0.5, WindowSeconds: 86400},
+		"Not enough left in your $0.50 cap ($0.004 left). It resets at 00:00 UTC.": {DollarLimit: 0.5, WindowSeconds: 86400},
 		"It does not reset.":    {DollarLimit: 200},
 		"It refills gradually.": {DollarLimit: 25, RefillUSDPerSec: 0.001},
 		"your cap is $0.":       {DollarLimit: 1e-9},
 	}
 	for want, l := range cases {
-		if got := blockedMessage(refs(l), d, now); !strings.Contains(got, want) {
+		if got := blockedMessage(refs(l), d, 0, now); !strings.Contains(got, want) {
 			t.Errorf("got %q, want it to contain %q", got, want)
 		}
 	}
@@ -67,5 +67,23 @@ func TestHasTools(t *testing.T) {
 		if got := hasTools(req); got != want {
 			t.Errorf("tools=%q: got %v, want %v", raw, got, want)
 		}
+	}
+}
+
+func TestUSD_ShowsTinyAmounts(t *testing.T) {
+	for in, want := range map[float64]string{0: "$0.00", -1: "$0.00", 0.002: "$0.002", 0.0137: "$0.0137", 0.05: "$0.05", 0.5: "$0.50", 0.00001: "$0.00", 12.345: "$12.35"} {
+		if got := usd(in); got != want {
+			t.Errorf("usd(%v) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestBlockedMessage_SaysWhatTheCallNeeded(t *testing.T) {
+	refs := []budget.BucketRef{{Scope: budget.ScopeAgent, Limits: budget.Limits{DollarLimit: 0.002}}}
+	d := budget.Decision{Reason: budget.ReasonOverAgentBudget, FailedScope: budget.ScopeAgent, RemainingUSD: 0.002}
+	got := blockedMessage(refs, d, 0.0098, time.Now())
+	want := "Not enough left in your $0.002 cap ($0.002 left; this call could cost up to $0.0098 with the longest reply it asked for. A cheaper model may fit). It does not reset."
+	if !strings.Contains(got, want) {
+		t.Errorf("got %q", got)
 	}
 }

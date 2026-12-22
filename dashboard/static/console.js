@@ -2,11 +2,13 @@
 // page in place, so a cap being edited is never overwritten. All text goes
 // in through textContent, never innerHTML: names and models are untrusted.
 const $ = (id) => document.getElementById(id);
-const usd = (n) => (n > 0 && n < 0.01 ? "<$0.01" : "$" + n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+// Up to four decimals under $1, like the gateway, so $0.002 doesn't show as 0.00.
+const capText = (n) => (n >= 1 || n < 0.00005 ? n.toFixed(2) : String(Number(n.toFixed(4))).padEnd(4, "0"));
+const usd = (n) => (n > 0 && n < 0.0001 ? "<$0.0001" : n > 0 && n < 1 ? "$" + capText(n) : "$" + n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
 const short = (model) => model.split("/").pop();
 const per = () => (state.period === "daily" ? " a day" : "");
 const STATUS = {
-  new: ["Not connected yet", "ok"], idle: ["Idle", "ok"], active: ["Active", "ok"], rerouted: ["On cheaper model", "rerouted"],
+  new: ["Not connected yet", "ok"], joined: ["Connected, no calls yet", "ok"], idle: ["Idle", "ok"], active: ["Active", "ok"], rerouted: ["On cheaper model", "rerouted"],
   blocked_cap: ["Blocked: own cap", "blocked"], blocked_team: ["Blocked: team budget", "blocked"], error: ["Last call failed", "error"],
 };
 const RESULT = { ok: "OK", rerouted: "Rerouted", blocked_cap: "Blocked: own cap", blocked_team: "Blocked: team budget", error: "Failed", cancelled: "Cancelled", cut_off: "Cut off" };
@@ -113,10 +115,10 @@ function memberRow(m) {
     draw();
     refresh();
   };
-  range.addEventListener("input", () => { number.value = Number(range.value).toFixed(2); });
+  range.addEventListener("input", () => { number.value = capText(Number(range.value)); });
   range.addEventListener("change", () => save(range.value));
   number.addEventListener("change", () => save(number.value));
-  number.addEventListener("keydown", (e) => { if (e.key === "Escape") { number.value = (current.cap_usd ?? 0).toFixed(2); number.blur(); } });
+  number.addEventListener("keydown", (e) => { if (e.key === "Escape") { number.value = capText(current.cap_usd ?? 0); number.blur(); } });
 
   const tr = el("tr", {},
     el("td", {}, name, model),
@@ -149,7 +151,7 @@ function memberRow(m) {
       range.max = max;
       range.step = max >= 20 ? 0.5 : max >= 2 ? 0.05 : 0.01;
       range.value = cap;
-      number.value = cap.toFixed(2);
+      number.value = capText(cap);
     }
   }
   return { tr, update(next) { if (!saving) current = next; draw(); } };

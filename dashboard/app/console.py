@@ -146,7 +146,8 @@ class Console:
     def use_invite(self, code: str) -> dict | None:
         i = self.find_invite(code)
         if i:
-            self.save({**self.state, "invites": {c: v for c, v in self.state["invites"].items() if c != code}})
+            self.save({**self.state, "invites": {c: v for c, v in self.state["invites"].items() if c != code},
+                       "joined": sorted({*self.state.get("joined", []), i["agent_id"]})})
         return i
 
     def drop_invites(self, agent_id: str) -> None:
@@ -250,6 +251,8 @@ class Console:
             avg = (average([row]) if row else None) or team_avg
             since = max(changed.get(a["id"], period_start), changed.get(None, period_start), period_start)
             status = member_status(last.get(a["id"]), since, now)
+            if status == "new" and a["id"] in s.get("joined", []):
+                status = "joined"  # ran the invite's command, hasn't made a call yet
             left = max(0.0, min((limit or 0.0) - spent, team_left))
             if status.startswith("blocked"):  # what's left is less than one call
                 left = 0.0
