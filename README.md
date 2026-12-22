@@ -297,34 +297,9 @@ shared key, where using the whole budget, per-task caps and rerouting matter.
 
 ## How it fits together
 
-```mermaid
-flowchart LR
-    Agent["<b>Teammate's agent</b><br/>uses their own key"]
-    Lead["<b>Team lead</b><br/>sets caps,<br/>watches spend"]
-    Gateway["<b>Gateway</b> (Go)<br/>Who is this?<br/>Can they afford it?"]
-    Control["<b>Control plane</b><br/>(Python)"]
-    Redis[("<b>Redis</b><br/>live spend, per<br/>person and team")]
-    Provider["<b>AI provider</b><br/>called with<br/>the real key"]
-    Blocked["<b>Blocked (402)</b><br/>and told why"]
-    Postgres[("<b>Postgres</b><br/>keys, caps,<br/>every call")]
-
-    Agent ==>|"1. AI call"| Gateway
-    Gateway <-->|"2. reserve the most it could<br/>cost, refund the rest after"| Redis
-    Gateway ==>|"3. enough left: send it<br/>nearly out: cheaper model"| Provider
-    Gateway -->|"too little left"| Blocked
-    Gateway -->|"4. record the real cost"| Postgres
-    Lead --> Control
-    Control -->|"members, keys, caps"| Postgres
-
-    classDef main fill:#1d4ed8,stroke:#1e3a8a,color:#ffffff
-    classDef store fill:#fef3c7,stroke:#b45309,color:#1f2937
-    classDef stop fill:#fee2e2,stroke:#b91c1c,color:#1f2937
-    classDef plain fill:#f3f4f6,stroke:#6b7280,color:#1f2937
-    class Gateway main
-    class Redis,Postgres store
-    class Blocked stop
-    class Agent,Provider,Lead,Control plain
-```
+<p align="center">
+  <img src="docs/assets/how-it-works.svg" alt="One AI call: the agent calls the gateway with its own key; the gateway reserves the most the call could cost in Redis; it sends the call to the AI provider, on a cheaper model if money is tight, or blocks it with a 402; then it records the real cost in Postgres. The team lead manages members, keys and caps through the control plane." width="100%">
+</p>
 
 On AWS the gateway runs on Fargate behind a load balancer, Redis is
 ElastiCache, Postgres is RDS, and the record of every call goes to DynamoDB.
